@@ -1,0 +1,86 @@
+"use client";
+
+import { ArrowRight, Clock, Footprints, Repeat } from "lucide-react";
+import { formatClock, formatIn } from "@/lib/time";
+import type { Connection } from "@/lib/types";
+import { CatchBadge } from "./CatchBadge";
+import { LineBadge } from "./LineBadge";
+
+/** Jeden spoj: linka, směr, odjezd, případný přestup, příchod do cíle a štítek „Stíhám to?“. */
+export function ConnectionCard({ connection, walkMin, now }: { connection: Connection; walkMin: number; now: number }) {
+  const first = connection.legs[0];
+  const delay = first.delayMin;
+  const realDeparture = first.departure + Math.max(0, delay ?? 0) * 60_000;
+  const minutesTo = (realDeparture - now) / 60_000;
+
+  return (
+    <article className="card p-4">
+      <div className="flex items-start gap-3">
+        <LineBadge line={first.line} mode={first.mode} night={first.night} size="lg" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1 text-sm text-muted">
+            <ArrowRight className="h-4 w-4 shrink-0" />
+            <span className="truncate font-semibold text-ink">{first.headsign}</span>
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
+            <span className="text-2xl font-extrabold tabular-nums">{formatClock(first.departure)}</span>
+            {delay !== null && delay > 0 && <span className="text-sm font-bold text-accent">+{delay} min</span>}
+            {delay === 0 && <span className="text-xs font-semibold text-ok">včas</span>}
+            <span className="text-sm text-muted">{minutesTo <= 0.5 ? "odjíždí" : `za ${formatIn(minutesTo)}`}</span>
+          </div>
+        </div>
+      </div>
+
+      {connection.legs.length > 1 && (
+        <div className="mt-3 space-y-2 rounded-xl bg-card-2 p-3 text-sm">
+          {connection.legs.map((leg, i) => (
+            <div key={`${leg.line}-${i}`} className="flex items-center gap-2">
+              {i > 0 && <Repeat className="h-4 w-4 shrink-0 text-muted" aria-label="přestup" />}
+              {i === 0 && <span className="w-4" />}
+              <LineBadge line={leg.line} mode={leg.mode} night={leg.night} size="sm" />
+              <span className="min-w-0 flex-1 truncate">
+                {i === 0 ? (
+                  <>
+                    do <b>{leg.toStopName}</b> ({formatClock(leg.arrival)})
+                  </>
+                ) : (
+                  <>
+                    přestup {formatClock(leg.departure)} → <b>{leg.toStopName}</b>
+                  </>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <CatchBadge departure={first.departure} delayMin={delay} walkMin={walkMin} now={now} />
+        <span className="flex items-center gap-1 text-sm text-muted">
+          <Clock className="h-4 w-4" /> v cíli {formatClock(connection.arrival)}
+          {connection.walkToTargetMin > 0 && (
+            <span className="ml-1 flex items-center gap-0.5">
+              <Footprints className="h-3.5 w-3.5" />
+              {connection.walkToTargetMin}′
+            </span>
+          )}
+        </span>
+      </div>
+    </article>
+  );
+}
+
+export function ConnectionSkeleton() {
+  return (
+    <div className="card animate-pulse p-4" aria-hidden>
+      <div className="flex gap-3">
+        <div className="h-12 w-14 rounded-lg bg-card-2" />
+        <div className="flex-1 space-y-2">
+          <div className="h-3 w-2/3 rounded bg-card-2" />
+          <div className="h-6 w-1/3 rounded bg-card-2" />
+        </div>
+      </div>
+      <div className="mt-4 h-6 w-1/2 rounded-full bg-card-2" />
+    </div>
+  );
+}

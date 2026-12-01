@@ -1,0 +1,83 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 243 244 247;
+  --card: 255 255 255;
+  --card-2: 236 238 242;
+  --ink: 17 20 26;
+  --muted: 98 105 118;
+  --line: 222 225 231;
+  --accent: 200 20 31;
+  --ok: 22 150 74;
+  --warn: 226 120 0;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: 13 15 19;
+    --card: 25 28 34;
+    --card-2: 35 39 47;
+    --ink: 236 238 242;
+    --muted: 152 159 172;
+    --line: 46 51 61;
+    --accent: 240 62 70;
+    --ok: 52 199 112;
+    --warn: 255 159 40;
+    color-scheme: dark;
+  }
+}
+
+html,
+body {
+  background: rgb(var(--bg));
+  color: rgb(var(--ink));
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl bg-card shadow-card;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 font-semibold transition active:scale-[.98] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+  }
+  .btn-primary {
+    @apply btn bg-accent text-white min-h-12;
+  }
+  .btn-soft {
+    @apply btn bg-card-2 text-ink min-h-11;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold;
+  }
+  .input {
+    @apply w-full rounded-xl border border-line bg-card px-3 py-2.5 text-base text-ink outline-none focus:border-accent;
+  }
+  .label {
+    @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-muted;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,169 @@
+/** Sdílené typy mezi klientem a serverem. */
+
+export type Mode = "tram" | "trolleybus" | "bus";
+
+export interface LatLon {
+  lat: number;
+  lon: number;
+}
+
+/** Zastávka (sloučená stanoviště se stejným názvem). */
+export interface Stop extends LatLon {
+  id: string;
+  name: string;
+  modes: Mode[];
+  lines: string[];
+}
+
+export type DataSource = "gtfs" | "fallback";
+
+export interface StopsResponse {
+  source: DataSource;
+  generatedAt: string;
+  stops: Stop[];
+  /** linka -> typ dopravy */
+  lineModes: Record<string, Mode>;
+}
+
+export interface Leg {
+  line: string;
+  mode: Mode;
+  night: boolean;
+  headsign: string;
+  fromStopId: string;
+  fromStopName: string;
+  toStopId: string;
+  toStopName: string;
+  /** epoch ms – plánovaný odjezd */
+  departure: number;
+  /** epoch ms – plánovaný příjezd */
+  arrival: number;
+  /** zpoždění v minutách (odhad z polohy vozů), null = neznámé */
+  delayMin: number | null;
+  stopsCount: number;
+}
+
+export interface Connection {
+  id: string;
+  legs: Leg[];
+  /** pěší přesun z výstupní zastávky do cíle v minutách */
+  walkToTargetMin: number;
+  /** epoch ms – odjezd z výchozí zastávky (plán) */
+  departure: number;
+  /** epoch ms – odhad příchodu do cíle */
+  arrival: number;
+  transfers: number;
+}
+
+export interface ConnectionsResponse {
+  source: DataSource;
+  now: number;
+  fromStop: Stop | null;
+  /** pokud je cíl v docházkové vzdálenosti od zastávky */
+  walkOnlyMin: number | null;
+  connections: Connection[];
+  message?: string;
+}
+
+export interface NightOption {
+  id: string;
+  /** zastávka, kde uživatel nastoupí do noční linky */
+  boardStop: Stop;
+  /** jak se uživatel na nástupní zastávku dostane */
+  access:
+    | { kind: "walk"; distanceM: number; minutes: number }
+    | { kind: "transit"; connection: Connection; walkToOriginM: number };
+  /** epoch ms – kdy nejpozději vyrazit */
+  leaveBy: number;
+  nightLeg: Leg;
+  walkToTargetMin: number;
+  arrival: number;
+}
+
+export interface NightResponse {
+  source: DataSource;
+  now: number;
+  options: NightOption[];
+  lastDayConnection: Connection | null;
+  message?: string;
+}
+
+export interface Weather {
+  temperatureC: number;
+  precipitationMm: number;
+  precipitationProbability: number | null;
+  windMs: number;
+  weatherCode: number;
+  isDay: boolean;
+  fetchedAt: string;
+}
+
+export interface Disruption {
+  id: string;
+  title: string;
+  description: string;
+  lines: string[];
+  url: string | null;
+  validFrom: string | null;
+  validTo: string | null;
+}
+
+export interface DisruptionsResponse {
+  source: "dpmb" | "unavailable";
+  fetchedAt: string;
+  items: Disruption[];
+}
+
+export interface ParkingLot extends LatLon {
+  id: string;
+  name: string;
+  kind: "garage" | "pr";
+  capacity: number | null;
+  free: number | null;
+  updatedAt: string | null;
+  note?: string;
+}
+
+export interface ParkingResponse {
+  source: "data.brno" | "fallback";
+  lots: ParkingLot[];
+}
+
+export interface ZoneRule {
+  /** 0 = neděle … 6 = sobota */
+  days: number[];
+  fromMin: number;
+  toMin: number;
+  pricePerHour: number;
+  maxHours: number | null;
+}
+
+export interface ParkingZone {
+  id: string;
+  name: string;
+  code: string;
+  /** Polygon(y) jako pole prstenců [lon, lat] */
+  rings: [number, number][][];
+  rules: ZoneRule[];
+  note: string;
+}
+
+export interface ZonesResponse {
+  source: "data.brno" | "fallback";
+  zones: ParkingZone[];
+}
+
+export interface Amenity extends LatLon {
+  id: string;
+  kind: "toilet" | "fountain";
+  name: string;
+  accessible: boolean | null;
+  fee: string | null;
+  openingHours: string | null;
+  note?: string;
+}
+
+export interface AmenitiesResponse {
+  source: "data.brno" | "fallback" | "mixed";
+  items: Amenity[];
+}

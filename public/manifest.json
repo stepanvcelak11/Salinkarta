@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "BrnoGo – MHD asistent pro Brno",
+  "short_name": "BrnoGo",
+  "description": "Osobní asistent pro šaliny, trolejbusy a autobusy v Brně: nejbližší zastávka, spoje do oblíbených cílů, noční rozjezd, parkování, WC a pítka.",
+  "lang": "cs",
+  "dir": "ltr",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1115",
+  "theme_color": "#C8141F",
+  "categories": ["travel", "navigation", "utilities"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Poslední rozjezd domů", "short_name": "Rozjezd", "url": "/?action=night", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Jízdenka", "short_name": "Jízdenka", "url": "/?action=ticket", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
