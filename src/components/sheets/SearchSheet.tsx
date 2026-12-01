@@ -113,17 +113,21 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
   return (
     <BottomSheet open={open} onClose={onClose} tall title="Hledat spojení" subtitle="Odkudkoliv kamkoliv – teď nebo na později">
       <div className="space-y-3">
-        <div className="card relative space-y-2 p-3">
+        <div className="card space-y-1 p-3">
           <PlacePicker label="Odkud" value={from?.name ?? ""} stops={stops} position={position} onPick={(p) => (setFrom(p), setResults(null))} />
+          <div className="flex items-center gap-2 py-0.5">
+            <span className="h-px flex-1 bg-line" aria-hidden />
+            <button
+              type="button"
+              onClick={swap}
+              className="flex h-8 items-center gap-1 rounded-full border border-line bg-card px-3 text-xs font-semibold text-muted shadow-sm active:scale-95"
+              aria-label="Prohodit odkud a kam"
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" /> Prohodit
+            </button>
+            <span className="h-px flex-1 bg-line" aria-hidden />
+          </div>
           <PlacePicker label="Kam" value={to?.name ?? ""} stops={stops} position={position} onPick={(p) => (setTo(p), setResults(null))} />
-          <button
-            type="button"
-            onClick={swap}
-            className="absolute right-6 top-[3.7rem] z-10 flex h-8 w-8 items-center justify-center rounded-full border border-line bg-card text-muted shadow-card active:scale-90"
-            aria-label="Prohodit odkud a kam"
-          >
-            <ArrowUpDown className="h-4 w-4" />
-          </button>
           {from && originStop && !from.stopId && <p className="px-1 text-[11px] text-muted">Pojedeš ze zastávky {originStop.name}.</p>}
         </div>
 

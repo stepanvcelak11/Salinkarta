@@ -112,12 +112,14 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
 function TransferGap({ leg, minutes }: { leg: Connection["legs"][number]; minutes: number }) {
   const walk = leg.transferWalkMin;
   const same = leg.transferDistanceM !== null && leg.transferDistanceM !== undefined && leg.transferDistanceM < 15;
-  const tight = walk !== undefined ? minutes < walk + 0.5 : minutes <= 1;
+  // přeběhni = méně času než normální docházka; těsný = rezerva pod minutu
+  const run = walk !== undefined ? minutes < walk : minutes < 1;
+  const tight = !run && walk !== undefined && minutes - walk < 1;
   const walkText = walk === undefined ? null : same ? "stejné nástupiště" : `chůze ~${Math.max(1, Math.round(walk))} min${leg.transferDistanceM ? ` · ${leg.transferDistanceM} m` : ""}`;
   return (
     <span className="mt-1 flex flex-wrap items-center gap-1">
-      <span className={`rounded-md px-1.5 text-[11px] font-bold ${tight ? "bg-warn/20 text-warn" : "bg-card text-ink"}`}>
-        {minutes} min na přestup{tight ? " · přeběhni!" : ""}
+      <span className={`rounded-md px-1.5 text-[11px] font-bold ${run ? "bg-accent/15 text-accent" : tight ? "bg-warn/20 text-warn" : "bg-card text-ink"}`}>
+        {minutes} min na přestup{run ? " · přeběhni!" : tight ? " · těsný" : ""}
       </span>
       {walkText && <span className="text-[11px] text-muted">{walkText}</span>}
     </span>

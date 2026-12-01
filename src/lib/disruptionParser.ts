@@ -21,6 +21,9 @@ export function stripTags(html: string): string {
   )
     .replace(/[ \t ]+/g, " ")
     .replace(/\s*\n\s*/g, "\n")
+    // artefakty obrázků z webu DPMB („Image“, „Obrázek“) na samostatném řádku
+    .replace(/(^|\n)(Image|Obrázek|Foto)(?=\n|$)/gi, "$1")
+    .replace(/\n{2,}/g, "\n")
     .trim();
 }
 

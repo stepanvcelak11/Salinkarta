@@ -134,7 +134,7 @@ export function RescueSheet({ open, onClose, position, stops, walkSpeedKmh, deto
   const tabs: { id: Tab; label: string; Icon: typeof Toilet }[] = [
     { id: "toilet", label: "WC", Icon: Toilet },
     { id: "fountain", label: "Pítka", Icon: Droplets },
-    { id: "mine", label: `Moje (${mine.places.length})`, Icon: Star },
+    { id: "mine", label: "Moje", Icon: Star },
   ];
 
   return (
@@ -153,8 +153,9 @@ export function RescueSheet({ open, onClose, position, stops, walkSpeedKmh, deto
       <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-card-2 p-1" role="tablist">
         {tabs.map(({ id, label, Icon }) => (
           <button key={id} role="tab" aria-selected={tab === id} type="button" onClick={() => (setTab(id), setView("list"))} className={`btn min-h-10 gap-1.5 px-2 text-sm ${tab === id ? "bg-card text-ink shadow-card" : "text-muted"}`}>
-            <Icon className="h-4 w-4" />
-            {label}
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="truncate">{label}</span>
+            {id === "mine" && mine.places.length > 0 && <span className="rounded-full bg-amber-500 px-1.5 text-[10px] font-bold leading-4 text-white">{mine.places.length}</span>}
           </button>
         ))}
       </div>

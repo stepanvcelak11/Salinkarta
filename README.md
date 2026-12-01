@@ -18,6 +18,12 @@ ovládání jednou rukou. Tmavý/světlý režim se řídí systémem.
 - **Mikro-počasí** (Open-Meteo) a **banner mimořádností DPMB** jen pro tvé linky.
 - **Brno do kapsy**: parkování & rezidentní zóny A/B/C, parkovací domy a P+R s volnými místy, vlastní místa (WC, pítka…) uložená v telefonu, Moje Šalinkarta offline,
   nejbližší WC a pítka s navigací, Šalinkarta (Brno iD) a SMS jízdenky (90206).
+- **Hledat spojení** odkudkoliv kamkoliv, teď i na později (datum a čas), s posuvníkem stylu cestování
+  *V pohodě / Vyváženě / Spěchám* a realistickými přestupy podle oficiálních časů docházky mezi nástupišti (IDS JMK).
+- **Odjezdová tabule** zastávky s nástupišti, **více zastávek u jednoho cíle** (volba cílové zastávky při hledání).
+- **Doprava** – nehody, uzavírky a kolony v Brně (Waze for Cities přes data.brno.cz).
+- **Upozornění do budoucna** – plánované výluky DPMB na tvých linkách a konec platnosti Šalinkarty.
+- **Vlastní místa** (WC, pítka…) s výběrem polohy na mapě a **sdílením přes QR kód / odkaz**.
 - **Offline** – service worker kešuje aplikaci, zastávky i naposledy stažené spoje.
 
 ## Spuštění lokálně
