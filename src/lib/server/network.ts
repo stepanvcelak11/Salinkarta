@@ -54,7 +54,8 @@ async function rebuildFromGtfs(): Promise<void> {
 }
 
 function needsRebuild(idx: NetworkIndex): boolean {
-  if (env("GTFS_RUNTIME") !== "1") return false;
+  // výchozí zapnuto: data starší než 36 h (nebo záložní model) se na pozadí obnoví z GTFS
+  if (env("GTFS_RUNTIME") === "0") return false;
   if (idx.data.source !== "gtfs") return true;
   return Date.now() - Date.parse(idx.data.generatedAt) > MAX_AGE_MS;
 }

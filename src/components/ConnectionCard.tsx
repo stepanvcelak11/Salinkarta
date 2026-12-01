@@ -1,77 +1,214 @@
 "use client";
 
-import { ArrowRight, Clock, Footprints, Map as MapIcon, Repeat } from "lucide-react";
+import { ArrowRight, ChevronDown, Clock, Footprints, Map as MapIcon, Repeat, Share2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { formatClock, formatIn } from "@/lib/time";
-import type { Connection, LatLon } from "@/lib/types";
+import type { Connection, LatLon, Leg } from "@/lib/types";
 import { CatchBadge } from "./CatchBadge";
 import { LineBadge } from "./LineBadge";
 
-const PlatformMap = dynamic(() => import("./PlatformMap").then((m) => m.PlatformMap), {
+const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
   ssr: false,
-  loading: () => <div className="h-52 animate-pulse rounded-xl bg-card-2" />,
+  loading: () => <div className="h-64 animate-pulse rounded-xl bg-card-2" />,
 });
 
-/** Jeden spoj: linka, směr, odjezd, případný přestup, příchod do cíle a štítek „Stíhám to?“. */
-export function ConnectionCard({ connection, walkMin, now, user, fastest = false, showCatch = true }: { connection: Connection; walkMin: number; now: number; user: LatLon | null; fastest?: boolean; showCatch?: boolean }) {
+const DAY = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", weekday: "short", day: "numeric", month: "numeric" });
+
+interface Props {
+  connection: Connection;
+  walkMin: number;
+  now: number;
+  user: LatLon | null;
+  fastest?: boolean;
+  showCatch?: boolean;
+  target?: (LatLon & { name: string }) | null;
+  /** rezerva na cestu z budovy – připočte se k chůzi na jinou výchozí zastávku */
+  exitBufferMin?: number;
+}
+
+/** Textové shrnutí spoje pro sdílení. */
+export function connectionText(c: Connection, targetName?: string): string {
+  const parts = c.legs.map((l, i) => `${i === 0 ? "" : "→ přestup: "}${l.line} v ${formatClock(l.departure)} z ${l.fromStopName}${l.fromPlatform?.code ? ` (nást. ${l.fromPlatform.code})` : ""} do ${l.toStopName}`);
+  return `Jedu: ${parts.join(" ")}. ${targetName ? `V cíli (${targetName})` : "V cíli"} asi v ${formatClock(c.arrival)}.`;
+}
+
+function TransferGap({ leg, minutes, prevStop }: { leg: Leg; minutes: number; prevStop: string }) {
+  const walk = leg.transferWalkMin;
+  const otherStop = prevStop !== leg.fromStopName;
+  const same = !otherStop && leg.transferDistanceM !== null && leg.transferDistanceM !== undefined && leg.transferDistanceM < 15;
+  // přeběhni = méně času než normální docházka; těsný = rezerva pod minutu
+  const run = walk !== undefined ? minutes < walk : minutes < 1;
+  const tight = !run && walk !== undefined && minutes - walk < 1;
+  const walkText =
+    walk === undefined
+      ? null
+      : same
+        ? "stejné nástupiště"
+        : `${otherStop ? `pěšky na ${leg.fromStopName} · ` : ""}chůze ~${Math.max(1, Math.round(walk))} min${leg.transferDistanceM ? ` · ${leg.transferDistanceM} m` : ""}`;
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-1">
+      <span className={`rounded-md px-1.5 text-[11px] font-bold ${run ? "bg-accent/15 text-accent" : tight ? "bg-warn/20 text-warn" : "bg-card text-ink"}`}>
+        {minutes} min na přestup{run ? " · přeběhni!" : tight ? " · těsný" : ""}
+      </span>
+      {walkText && <span className="text-[11px] text-muted">{walkText}</span>}
+    </span>
+  );
+}
+
+/** Detail: časová osa všech úseků se zastávkami. */
+function Timeline({ connection, target }: { connection: Connection; target?: (LatLon & { name: string }) | null }) {
+  const [openLeg, setOpenLeg] = useState<number | null>(null);
+  return (
+    <ol className="relative mt-3 space-y-0 text-sm">
+      {connection.legs.map((leg, i) => {
+        const path = leg.path ?? [];
+        const inner = path.slice(1, -1);
+        const prev = connection.legs[i - 1];
+        return (
+          <li key={i}>
+            {prev && (
+              <div className="flex items-center gap-2 py-1.5 pl-[7px] text-xs text-muted">
+                <span className="h-6 border-l-2 border-dotted border-muted/60" aria-hidden />
+                <Footprints className="h-3.5 w-3.5" />
+                {prev.toStopName !== leg.fromStopName ? `pěšky na ${leg.fromStopName}` : "přestup"} · {Math.round((leg.departure - prev.arrival) / 60_000)} min
+              </div>
+            )}
+            <div className="flex gap-3">
+              <div className="flex flex-col items-center pt-1">
+                <span className={`h-4 w-4 shrink-0 rounded-full border-[3px] ${leg.night ? "border-night" : leg.mode === "tram" ? "border-tram" : leg.mode === "trolleybus" ? "border-trolley" : "border-bus"} bg-card`} />
+                <span className={`w-1 flex-1 rounded-full ${leg.night ? "bg-night" : leg.mode === "tram" ? "bg-tram" : leg.mode === "trolleybus" ? "bg-trolley" : "bg-bus"}`} />
+                <span className={`h-4 w-4 shrink-0 rounded-full border-[3px] ${leg.night ? "border-night" : leg.mode === "tram" ? "border-tram" : leg.mode === "trolleybus" ? "border-trolley" : "border-bus"} bg-card`} />
+              </div>
+              <div className="min-w-0 flex-1 pb-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate font-bold">{leg.fromStopName}</span>
+                  <span className="shrink-0 font-bold tabular-nums">{formatClock(leg.departure)}</span>
+                </div>
+                <div className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+                  <LineBadge line={leg.line} mode={leg.mode} night={leg.night} size="xs" />
+                  <span className="truncate">směr {leg.headsign}</span>
+                  {leg.fromPlatform?.code && <span className="shrink-0">· nást. {leg.fromPlatform.code}</span>}
+                </div>
+                {inner.length > 0 && (
+                  <button type="button" onClick={() => setOpenLeg(openLeg === i ? null : i)} className="my-1.5 flex items-center gap-1 text-xs font-semibold text-muted" aria-expanded={openLeg === i}>
+                    <ChevronDown className={`h-3.5 w-3.5 transition-transform ${openLeg === i ? "rotate-180" : ""}`} />
+                    {inner.length} {inner.length === 1 ? "zastávka" : inner.length < 5 ? "zastávky" : "zastávek"} · {Math.round((leg.arrival - leg.departure) / 60_000)} min
+                  </button>
+                )}
+                {openLeg === i && (
+                  <ul className="mb-1.5 space-y-0.5 text-xs text-muted">
+                    {inner.map((p, j) => (
+                      <li key={j} className="flex justify-between gap-2">
+                        <span className="truncate">{p.name}</span>
+                        <span className="tabular-nums">{formatClock(p.time)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate font-bold">{leg.toStopName}</span>
+                  <span className="shrink-0 font-bold tabular-nums">{formatClock(leg.arrival)}</span>
+                </div>
+              </div>
+            </div>
+          </li>
+        );
+      })}
+      {connection.walkToTargetMin > 0 && (
+        <li className="flex items-center gap-2 pt-1.5 pl-[7px] text-xs text-muted">
+          <span className="h-5 border-l-2 border-dotted border-muted/60" aria-hidden />
+          <Footprints className="h-3.5 w-3.5" /> pěšky do cíle{target ? ` (${target.name})` : ""} · {connection.walkToTargetMin} min · v cíli {formatClock(connection.arrival)}
+        </li>
+      )}
+    </ol>
+  );
+}
+
+/** Jeden spoj: linka, směr, odjezd, přestupy, „Stíhám to?“ a rozbalitelný detail s mapou a sdílením. */
+export function ConnectionCard({ connection, walkMin, now, user, fastest = false, showCatch = true, target = null, exitBufferMin = 0 }: Props) {
+  const [open, setOpen] = useState(false);
   const [showMap, setShowMap] = useState(false);
+  const [shared, setShared] = useState(false);
   const first = connection.legs[0];
-  const platform = first.fromPlatform;
   const delay = first.delayMin;
   const realDeparture = first.departure + Math.max(0, delay ?? 0) * 60_000;
   const minutesTo = (realDeparture - now) / 60_000;
+  const altOrigin = connection.originWalkMin !== undefined;
+  const effectiveWalk = altOrigin ? connection.originWalkMin! + exitBufferMin : walkMin;
+
+  const share = async () => {
+    const text = connectionText(connection, target?.name);
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else {
+        await navigator.clipboard.writeText(text);
+        setShared(true);
+        window.setTimeout(() => setShared(false), 2000);
+      }
+    } catch {
+      /* zrušeno */
+    }
+  };
 
   return (
-    <article className="card p-3.5">
-      <div className="flex items-start gap-3">
-        <LineBadge line={first.line} mode={first.mode} night={first.night} size="lg" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1 text-sm text-muted">
-            <ArrowRight className="h-4 w-4 shrink-0" />
-            <span className="truncate font-semibold text-ink">{first.headsign}</span>
-            {fastest && <span className="chip ml-auto shrink-0 bg-accent/10 px-2 py-0.5 text-[10px] text-accent">⚡ nejrychlejší</span>}
-            {!fastest && connection.transfers === 0 && <span className="chip ml-auto shrink-0 bg-card-2 px-2 py-0.5 text-[10px] text-muted">bez přestupu</span>}
-          </div>
-          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-            <span className="text-xl font-extrabold tabular-nums">{formatClock(first.departure)}</span>
-            {delay !== null && delay > 0 && <span className="text-sm font-bold text-accent">+{delay} min</span>}
-            {delay === 0 && <span className="text-xs font-semibold text-ok">včas</span>}
-            <span className="text-sm text-muted">{minutesTo <= 0.5 ? (minutesTo < -1 ? "" : "odjíždí") : minutesTo > 24 * 60 ? new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", weekday: "short", day: "numeric", month: "numeric" }).format(first.departure) : `za ${formatIn(minutesTo)}`}</span>
-          </div>
-        </div>
-      </div>
-
-      {connection.legs.length > 1 && (
-        <div className="mt-3 space-y-2 rounded-xl bg-card-2 p-3 text-sm">
-          {connection.legs.map((leg, i) => (
-            <div key={`${leg.line}-${i}`} className="flex items-center gap-2">
-              {i > 0 && <Repeat className="h-4 w-4 shrink-0 text-muted" aria-label="přestup" />}
-              {i === 0 && <span className="w-4" />}
-              <LineBadge line={leg.line} mode={leg.mode} night={leg.night} size="sm" />
-              <span className={`min-w-0 flex-1 ${i === 0 ? "truncate" : ""}`}>
-                {i === 0 ? (
-                  <>
-                    do <b>{leg.toStopName}</b> ({formatClock(leg.arrival)})
-                  </>
-                ) : (
-                  <>
-                    {formatClock(leg.departure)}
-                    {leg.fromPlatform?.code ? ` (nást. ${leg.fromPlatform.code})` : ""} → <b>{leg.toStopName}</b>
-                    <TransferGap leg={leg} minutes={Math.round((leg.departure - connection.legs[i - 1].arrival) / 60_000)} />
-                  </>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
+    <article className={`card p-3.5 ${altOrigin ? "ring-1 ring-bus/40" : ""}`}>
+      {altOrigin && (
+        <p className="mb-2 flex items-center gap-1.5 rounded-lg bg-bus/10 px-2 py-1 text-[11px] font-bold text-bus">
+          <Footprints className="h-3.5 w-3.5" /> Rychleji z vedlejší zastávky {first.fromStopName} · {connection.originWalkMin} min pěšky
+        </p>
       )}
+      <button type="button" onClick={() => setOpen((o) => !o)} className="block w-full text-left" aria-expanded={open}>
+        <div className="flex items-start gap-3">
+          <LineBadge line={first.line} mode={first.mode} night={first.night} size="lg" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1 text-sm text-muted">
+              <ArrowRight className="h-4 w-4 shrink-0" />
+              <span className="truncate font-semibold text-ink">{first.headsign}</span>
+              {fastest && <span className="chip ml-auto shrink-0 bg-accent/10 px-2 py-0.5 text-[10px] text-accent">⚡ nejrychlejší</span>}
+              {!fastest && connection.transfers === 0 && <span className="chip ml-auto shrink-0 bg-card-2 px-2 py-0.5 text-[10px] text-muted">bez přestupu</span>}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
+              <span className="text-xl font-extrabold tabular-nums">{formatClock(first.departure)}</span>
+              {delay !== null && delay > 0 && <span className="text-sm font-bold text-accent">+{delay} min</span>}
+              {delay === 0 && <span className="text-xs font-semibold text-ok">včas</span>}
+              <span className="text-sm text-muted">{minutesTo <= 0.5 ? (minutesTo < -1 ? "" : "odjíždí") : minutesTo > 24 * 60 ? DAY.format(first.departure) : `za ${formatIn(minutesTo)}`}</span>
+            </div>
+          </div>
+        </div>
+
+        {!open && connection.legs.length > 1 && (
+          <div className="mt-3 space-y-2 rounded-xl bg-card-2 p-3 text-sm">
+            {connection.legs.map((leg, i) => (
+              <div key={`${leg.line}-${i}`} className="flex items-start gap-2">
+                {i > 0 ? <Repeat className="mt-1 h-4 w-4 shrink-0 text-muted" aria-label="přestup" /> : <span className="w-4 shrink-0" />}
+                <LineBadge line={leg.line} mode={leg.mode} night={leg.night} size="sm" />
+                <span className={`min-w-0 flex-1 ${i === 0 ? "truncate" : ""}`}>
+                  {i === 0 ? (
+                    <>
+                      do <b>{leg.toStopName}</b> ({formatClock(leg.arrival)})
+                    </>
+                  ) : (
+                    <>
+                      {formatClock(leg.departure)}
+                      {leg.fromPlatform?.code ? ` (nást. ${leg.fromPlatform.code})` : ""} → <b>{leg.toStopName}</b>
+                      <TransferGap leg={leg} prevStop={connection.legs[i - 1].toStopName} minutes={Math.round((leg.departure - connection.legs[i - 1].arrival) / 60_000)} />
+                    </>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </button>
+
+      {open && <Timeline connection={connection} target={target} />}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         {showCatch ? (
           <span className="flex flex-col gap-0.5">
-            <CatchBadge departure={first.departure} delayMin={delay} walkMin={walkMin} now={now} />
-            <span className="pl-1 text-[11px] text-muted">odhad ~{Math.max(1, Math.ceil(walkMin))} min na zastávku</span>
+            <CatchBadge departure={first.departure} delayMin={delay} walkMin={effectiveWalk} now={now} />
+            <span className="pl-1 text-[11px] text-muted">odhad ~{Math.max(1, Math.ceil(effectiveWalk))} min na zastávku</span>
           </span>
         ) : (
           <span className="text-xs font-semibold text-muted">z {first.fromStopName}</span>
@@ -87,42 +224,23 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
         </span>
       </div>
 
-      {platform && (
-        <div className="mt-3">
-          <button
-            type="button"
-            onClick={() => setShowMap((v) => !v)}
-            className="btn-soft min-h-9 w-full text-[13px]"
-            aria-expanded={showMap}
-          >
-            <MapIcon className="h-4 w-4" />
-            {platform.code ? `Nástupiště ${platform.code}` : "Nástupiště"} · {showMap ? "skrýt mapu" : "ukázat na mapě"}
-          </button>
-          {showMap && (
-            <div className="mt-2 animate-fade-in">
-              <PlatformMap platform={platform} stopName={first.fromStopName} line={first.line} mode={first.mode} night={first.night} user={user} />
-            </div>
-          )}
+      <div className="mt-3 grid grid-cols-3 gap-1.5">
+        <button type="button" onClick={() => setOpen((o) => !o)} className="btn-soft min-h-9 px-2 text-[13px]" aria-expanded={open}>
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} /> Detail
+        </button>
+        <button type="button" onClick={() => setShowMap((v) => !v)} className={`btn min-h-9 px-2 text-[13px] ${showMap ? "bg-ink text-bg" : "bg-card-2 text-ink"}`} aria-expanded={showMap}>
+          <MapIcon className="h-4 w-4" /> Mapa
+        </button>
+        <button type="button" onClick={share} className="btn-soft min-h-9 px-2 text-[13px]">
+          <Share2 className="h-4 w-4" /> {shared ? "Zkopírováno" : "Sdílet"}
+        </button>
+      </div>
+      {showMap && (
+        <div className="mt-2 animate-fade-in">
+          <RouteMap connection={connection} user={user} target={target} />
         </div>
       )}
     </article>
-  );
-}
-
-function TransferGap({ leg, minutes }: { leg: Connection["legs"][number]; minutes: number }) {
-  const walk = leg.transferWalkMin;
-  const same = leg.transferDistanceM !== null && leg.transferDistanceM !== undefined && leg.transferDistanceM < 15;
-  // přeběhni = méně času než normální docházka; těsný = rezerva pod minutu
-  const run = walk !== undefined ? minutes < walk : minutes < 1;
-  const tight = !run && walk !== undefined && minutes - walk < 1;
-  const walkText = walk === undefined ? null : same ? "stejné nástupiště" : `chůze ~${Math.max(1, Math.round(walk))} min${leg.transferDistanceM ? ` · ${leg.transferDistanceM} m` : ""}`;
-  return (
-    <span className="mt-1 flex flex-wrap items-center gap-1">
-      <span className={`rounded-md px-1.5 text-[11px] font-bold ${run ? "bg-accent/15 text-accent" : tight ? "bg-warn/20 text-warn" : "bg-card text-ink"}`}>
-        {minutes} min na přestup{run ? " · přeběhni!" : tight ? " · těsný" : ""}
-      </span>
-      {walkText && <span className="text-[11px] text-muted">{walkText}</span>}
-    </span>
   );
 }
 

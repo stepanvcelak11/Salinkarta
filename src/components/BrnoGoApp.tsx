@@ -274,6 +274,7 @@ export function BrnoGoApp() {
         onLines={onLines}
         style={settings.travelStyle}
         onStyleChange={(s) => update({ travelStyle: s })}
+        exitBufferMin={settings.exitBufferMin}
       />
       <NightSheet open={sheet === "night"} onClose={closeSheet} home={home} position={position} stopId={selected?.stop.id ?? null} now={now} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} />
       <ParkingSheet open={sheet === "parking"} onClose={closeSheet} position={position} now={now} />

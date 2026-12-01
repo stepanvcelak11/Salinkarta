@@ -1,7 +1,7 @@
 import { haversine, walkMinutes } from "../geo";
 import type { Connection, LatLon, NightOption } from "../types";
-import { DEFAULT_ROUTE_OPTIONS, findConnections, nextTrips, platformAt, targetStops, type NetworkIndex } from "./router";
-import { dayTypeFor, pragueMidnight, pragueMinutes } from "../time";
+import { DEFAULT_ROUTE_OPTIONS, findConnections, nextTrips, platformAt, serviceDays, targetStops, type NetworkIndex } from "./router";
+import { pragueMinutes } from "../time";
 
 export interface NightQuery {
   position: LatLon;
@@ -15,12 +15,6 @@ export interface NightQuery {
 const MAX_WALK_ACCESS_M = 1500;
 const HUB_ID = "hlavni-nadrazi";
 
-function days(nowMs: number) {
-  return [-1, 0, 1].map((shift) => {
-    const base = pragueMidnight(nowMs, shift);
-    return { base, dayType: dayTypeFor(base + 12 * 3600_000) };
-  });
-}
 
 /** Minuty do konce nočního provozu (5:00) od daného okamžiku. */
 function minutesUntilMorning(nowMs: number): number {
@@ -35,7 +29,7 @@ export function findNightOptions(idx: NetworkIndex, q: NightQuery): NightOption[
   const horizonMs = q.nowMs + (minutesUntilMorning(q.nowMs) + 30) * 60_000;
   const targets = targetStops(idx, q.home, 800, q.walkSpeedKmh, q.detour);
   const targetSet = new Map(targets.map((t) => [t.index, t]));
-  const serviceDays = days(q.nowMs);
+  const days = serviceDays(idx, q.nowMs);
   const options: NightOption[] = [];
   const accessCache = new Map<string, Connection[]>();
 
@@ -80,7 +74,7 @@ export function findNightOptions(idx: NetworkIndex, q: NightQuery): NightOption[
     if (!walkAccess && haversine(q.position, data.stops[pattern.stops[boardPos]]) >= haversine(q.position, q.home)) return;
     const boardStop = data.stops[pattern.stops[boardPos]];
     const exitStop = data.stops[pattern.stops[exitPos]];
-    const trips = nextTrips(pattern, boardPos, q.nowMs, serviceDays, 8, horizonMs);
+    const trips = nextTrips(pattern, boardPos, q.nowMs, days, 8, horizonMs);
 
     for (const trip of trips) {
       const dep = trip.start + pattern.offsets[boardPos] * 60_000;
@@ -132,6 +126,7 @@ export function findNightOptions(idx: NetworkIndex, q: NightQuery): NightOption[
           departuresPerPattern: 40,
           targetRadiusM: 150,
           maxSpreadMin: Infinity,
+          maxTransfers: 1,
           walkSpeedKmh: q.walkSpeedKmh,
           detour: q.detour,
         });
@@ -180,6 +175,7 @@ export function findLastDayConnection(idx: NetworkIndex, originStopId: string, h
     detour,
     patternFilter: (p) => !p.night,
     maxSpreadMin: Infinity,
+    maxTransfers: 1,
   });
   // jen spoje před nočním provozem (start nočního provozu ~ 23:00)
   const before = all.filter((c) => c.departure - nowMs <= minutesLeft * 60_000);

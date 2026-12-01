@@ -154,3 +154,48 @@ describe("docházka při přestupu", () => {
     expect(far.walkMin).toBeGreaterThan(2); // chůze + semafor
   });
 });
+
+describe("vylepšené hledání", () => {
+  it("přesný kalendář podle data (výjimka v calendar_dates)", async () => {
+    const { serviceDays, timesFor } = await import("@/lib/network/router");
+    const files = {
+      "stops.txt": strToU8("stop_id,stop_name,stop_lat,stop_lon\nA,Česká,49.1987,16.6051\nB,Hlavní nádraží,49.1907,16.6125\n"),
+      "routes.txt": strToU8("route_id,route_short_name,route_type\nR1,1,0\n"),
+      "trips.txt": strToU8("route_id,service_id,trip_id,trip_headsign\nR1,S,T1,Hlavní nádraží\n"),
+      "calendar.txt": strToU8("service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nS,1,1,1,1,1,0,0,20260101,20271231\n"),
+      "calendar_dates.txt": strToU8("service_id,date,exception_type\nS,20261203,2\n"),
+      "stop_times.txt": strToU8("trip_id,arrival_time,departure_time,stop_id,stop_sequence\nT1,08:00:00,08:00:00,A,1\nT1,08:04:00,08:04:00,B,2\n"),
+    };
+    const net = buildNetworkFromGtfs(zipSync(files), { origin: "test", today: new Date(Date.UTC(2026, 11, 1, 12)) });
+    expect(net.datedStart).toBe("2026-12-01");
+    const ix = indexNetwork(net);
+    const p = net.patterns[0];
+    const day = (d: number) => serviceDays(ix, Date.UTC(2026, 11, d, 10))[1];
+    expect(timesFor(p, day(2))).toEqual([480]); // středa jede
+    expect(timesFor(p, day(3))).toEqual([]); // čtvrtek 3. 12. výjimkou nejede
+    expect(timesFor(p, day(5))).toEqual([]); // sobota
+  });
+
+  it("sousední zastávky jsou propojené pěším přestupem", () => {
+    const uzka = idx.byId.get("uzka")!;
+    const zvonarka = idx.byId.get("zvonarka")!;
+    expect(idx.neighbors[uzka].some((l) => l.to === zvonarka)).toBe(true);
+  });
+
+  it("dva přestupy: Obřany → Letiště", () => {
+    const res = findConnections(idx, "obrany", { lat: 49.15202, lon: 16.68802 }, { ...DEFAULT_ROUTE_OPTIONS, nowMs: wedMorning, horizonMin: 180 });
+    expect(res.length).toBeGreaterThan(0);
+    expect(Math.max(...res.map((c) => c.transfers))).toBe(2);
+    const one = findConnections(idx, "obrany", { lat: 49.15202, lon: 16.68802 }, { ...DEFAULT_ROUTE_OPTIONS, nowMs: wedMorning, horizonMin: 180, maxTransfers: 1 });
+    expect(one.every((c) => c.transfers <= 1)).toBe(true);
+    for (const c of res) for (let i = 1; i < c.legs.length; i++) expect(c.legs[i].departure).toBeGreaterThan(c.legs[i - 1].arrival);
+  });
+
+  it("úseky obsahují mezilehlé zastávky pro detail a mapu", () => {
+    const res = findConnections(idx, "ceska", { lat: 49.23156, lon: 16.5769 }, { ...DEFAULT_ROUTE_OPTIONS, nowMs: wedMorning });
+    const leg = res[0].legs[0];
+    expect(leg.path!.length).toBe(leg.stopsCount + 1);
+    expect(leg.path![0].name).toBe(leg.fromStopName);
+    expect(leg.path![leg.path!.length - 1].time).toBe(leg.arrival);
+  });
+});

@@ -3,6 +3,8 @@
 import { Footprints, RefreshCw, WifiOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useApi } from "@/hooks/useApi";
+import { haversine, walkMinutes } from "@/lib/geo";
+import { formatClock } from "@/lib/time";
 import type { Destination } from "@/lib/settings";
 import type { ConnectionsResponse, LatLon, Stop } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
@@ -25,10 +27,11 @@ interface Props {
   onLines: (lines: string[]) => void;
   style: TravelStyle;
   onStyleChange: (s: TravelStyle) => void;
+  exitBufferMin: number;
 }
 
 /** Nejbližší 3–4 spoje z vybrané zastávky do cíle včetně „Stíhám to?“ a mapy nástupiště. */
-export function ConnectionsSheet({ open, onClose, destination, stop, user, walkMin, now, walkSpeedKmh, detour, onLines, style, onStyleChange }: Props) {
+export function ConnectionsSheet({ open, onClose, destination, stop, user, walkMin, now, walkSpeedKmh, detour, onLines, style, onStyleChange, exitBufferMin }: Props) {
   const [targetStop, setTargetStop] = useState<string>("all");
   useEffect(() => setTargetStop("all"), [destination?.id]);
   const destStops = destination?.stops ?? [];
@@ -45,6 +48,8 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           detour: String(detour),
           style,
           ...(toStops.length ? { toStops: toStops.join(",") } : {}),
+          // poloha zaokrouhlená na ~10 m, ať se URL (a cache) nemění při každém pohybu GPS
+          ...(user ? { fromLat: user.lat.toFixed(4), fromLon: user.lon.toFixed(4) } : {}),
         })}`
       : null;
   const { data, error, loading, offline, reload } = useApi<ConnectionsResponse>(url, 60_000);
@@ -98,11 +103,20 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
             <WifiOff className="h-4 w-4" /> Offline – zobrazuji naposledy stažené spoje.
           </p>
         )}
-        {data && data.walkOnlyMin !== null && (
-          <p className="flex items-center gap-2 rounded-xl bg-ok/10 p-3 text-sm font-semibold text-ok">
-            <Footprints className="h-4 w-4" /> Cíl je blízko – pěšky to máš asi za {data.walkOnlyMin} min.
-          </p>
-        )}
+        {data && destination && user && (() => {
+          // porovnání s chůzí z aktuální polohy
+          const walkTotal = Math.ceil(walkMinutes(haversine(user, destination), walkSpeedKmh, detour) + exitBufferMin);
+          if (walkTotal > 45) return null;
+          const walkArrival = now + walkTotal * 60_000;
+          const bestArrival = data.connections.length ? Math.min(...data.connections.map((c) => c.arrival)) : Infinity;
+          const faster = walkArrival <= bestArrival;
+          return (
+            <p className={`flex items-center gap-2 rounded-xl p-3 text-sm ${faster ? "bg-ok/10 font-semibold text-ok" : "bg-card-2 text-muted"}`}>
+              <Footprints className="h-4 w-4 shrink-0" />
+              {faster ? `Pěšky to máš rychleji – asi ${walkTotal} min, v cíli v ${formatClock(walkArrival)}.` : `Pěšky asi ${walkTotal} min (v cíli v ${formatClock(walkArrival)}).`}
+            </p>
+          );
+        })()}
         {loading && !data && [0, 1, 2].map((i) => <ConnectionSkeleton key={i} />)}
         {error && !data && (
           <div className="card p-4 text-sm">
@@ -118,6 +132,8 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
             now={now}
             user={user}
             fastest={data.connections.length > 1 && c.arrival === Math.min(...data.connections.map((x) => x.arrival))}
+            target={destination ? { lat: destination.lat, lon: destination.lon, name: destination.placeName } : null}
+            exitBufferMin={exitBufferMin}
           />
         ))}
         {data && data.connections.length === 0 && data.message && <p className="card p-4 text-sm text-muted">{data.message}</p>}

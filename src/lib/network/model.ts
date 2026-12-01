@@ -16,6 +16,11 @@ export interface Pattern {
   platforms: number[];
   /** výjezdy z první zastávky v minutách od půlnoci provozního dne (mohou přesáhnout 1440) */
   times: Record<DayType, number[]>;
+  /**
+   * Přesný kalendář: dvojice [bitová maska dní od NetworkData.datedStart, výjezdy].
+   * Bit i = spoj jede v den datedStart + i. Když chybí nebo je datum mimo rozsah, použije se `times`.
+   */
+  dated?: [number, number[]][];
 }
 
 export interface NetworkData {
@@ -28,6 +33,10 @@ export interface NetworkData {
   patterns: Pattern[];
   /** oficiální minimální časy přestupu IDS JMK: ploché trojice [z nástupiště, na nástupiště, minuty] */
   transfers?: number[];
+  /** první den přesného kalendáře (YYYY-MM-DD, pražské datum) */
+  datedStart?: string;
+  /** počet dní přesného kalendáře (max. 30) */
+  datedDays?: number;
 }
 
 export function isNightLine(line: string): boolean {

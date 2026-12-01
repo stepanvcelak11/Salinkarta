@@ -57,6 +57,8 @@ export interface Leg {
   transferDistanceM?: number | null;
   /** čas docházky je oficiální údaj IDS JMK (transfers.txt) */
   transferOfficial?: boolean;
+  /** zastávky na trase úseku vč. nástupní a výstupní (pro detail a mapu) */
+  path?: { name: string; lat: number; lon: number; time: number }[];
 }
 
 export interface Connection {
@@ -69,6 +71,8 @@ export interface Connection {
   /** epoch ms – odhad příchodu do cíle */
   arrival: number;
   transfers: number;
+  /** spoj začíná na jiné (okolní) zastávce – chůze k ní v minutách */
+  originWalkMin?: number;
 }
 
 export interface ConnectionsResponse {

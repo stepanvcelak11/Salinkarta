@@ -1,7 +1,6 @@
 import { haversine, walkMinutes } from "../geo";
-import type { Platform } from "../types";
 import { dayTypeFor, pragueMidnight } from "../time";
-import type { Connection, LatLon, Leg, Stop } from "../types";
+import type { Connection, LatLon, Leg, Platform, Stop } from "../types";
 import type { NetworkData, Pattern } from "./model";
 
 interface StopVisit {
@@ -9,40 +8,91 @@ interface StopVisit {
   pos: number;
 }
 
+/** Pěší přesun mezi dvěma různými zastávkami (stanicemi) při přestupu. */
+export interface WalkLink {
+  to: number;
+  walkMin: number;
+  distanceM: number;
+  official: boolean;
+}
+
 export interface NetworkIndex {
   data: NetworkData;
   byId: Map<string, number>;
   visits: StopVisit[][];
+  /** výskyty stanice ve vzorech od 2. pozice (kde lze vystoupit) */
+  alights: StopVisit[][];
   /** (z nástupiště, na nástupiště) → oficiální min. čas přestupu v minutách */
   transferTimes: Map<number, number>;
+  /** stanice → sousední stanice dosažitelné pěšky (přestup mezi různě pojmenovanými zastávkami) */
+  neighbors: WalkLink[][];
+  /** epoch ms pražské půlnoci prvního dne přesného kalendáře (nebo null) */
+  datedStartMs: number | null;
 }
 
 const pairKey = (a: number, b: number) => a * 1_000_000 + b;
+/** do jaké vzdálenosti nabízet pěší přestup mezi různými zastávkami, když chybí oficiální údaj */
+const NEIGHBOR_RADIUS_M = 250;
 
 export function indexNetwork(data: NetworkData): NetworkIndex {
   const byId = new Map<string, number>();
   data.stops.forEach((s, i) => byId.set(s.id, i));
   const visits: StopVisit[][] = data.stops.map(() => []);
+  const alights: StopVisit[][] = data.stops.map(() => []);
+  const platformStation = new Map<number, number>();
   data.patterns.forEach((pattern, p) => {
     pattern.stops.forEach((s, pos) => {
       if (pos < pattern.stops.length - 1) visits[s].push({ p, pos });
+      if (pos > 0) alights[s].push({ p, pos });
+      const pl = pattern.platforms?.[pos];
+      if (pl !== undefined && pl >= 0) platformStation.set(pl, s);
     });
   });
   const transferTimes = new Map<number, number>();
+  const linkMap = data.stops.map(() => new Map<number, WalkLink>());
   const t = data.transfers ?? [];
-  for (let i = 0; i + 2 < t.length; i += 3) transferTimes.set(pairKey(t[i], t[i + 1]), t[i + 2]);
-  return { data, byId, visits, transferTimes };
+  for (let i = 0; i + 2 < t.length; i += 3) {
+    transferTimes.set(pairKey(t[i], t[i + 1]), t[i + 2]);
+    const a = platformStation.get(t[i]);
+    const b = platformStation.get(t[i + 1]);
+    if (a === undefined || b === undefined || a === b) continue;
+    const prev = linkMap[a].get(b);
+    if (!prev || prev.walkMin > t[i + 2]) linkMap[a].set(b, { to: b, walkMin: t[i + 2], distanceM: Math.round(haversine(data.stops[a], data.stops[b])), official: true });
+  }
+  // doplnění blízkých zastávek podle vzdálenosti (chůze + případné přecházení)
+  for (let a = 0; a < data.stops.length; a++) {
+    for (let b = 0; b < data.stops.length; b++) {
+      if (a === b || linkMap[a].has(b)) continue;
+      const d = haversine(data.stops[a], data.stops[b]);
+      if (d > NEIGHBOR_RADIUS_M) continue;
+      linkMap[a].set(b, { to: b, walkMin: Math.round((walkMinutes(d, 4.8, 1.3) + 1) * 10) / 10, distanceM: Math.round(d), official: false });
+    }
+  }
+  const neighbors = linkMap.map((m) => [...m.values()].filter((l) => l.walkMin <= 10).sort((x, y) => x.walkMin - y.walkMin).slice(0, 8));
+  let datedStartMs: number | null = null;
+  if (data.datedStart && data.datedDays) {
+    const [y, m, d] = data.datedStart.split("-").map(Number);
+    datedStartMs = pragueMidnight(Date.UTC(y, m - 1, d, 12));
+  }
+  return { data, byId, visits, alights, transferTimes, neighbors, datedStartMs };
 }
 
-interface ServiceDay {
+export interface ServiceDay {
   base: number; // epoch ms půlnoci provozního dne
   dayType: ReturnType<typeof dayTypeFor>;
+  /** index dne v přesném kalendáři (nebo -1) */
+  dateIdx: number;
 }
 
-function serviceDays(nowMs: number): ServiceDay[] {
+export function serviceDays(idx: NetworkIndex, nowMs: number): ServiceDay[] {
   return [-1, 0, 1].map((shift) => {
     const base = pragueMidnight(nowMs, shift);
-    return { base, dayType: dayTypeFor(base + 12 * 3600_000) };
+    let dateIdx = -1;
+    if (idx.datedStartMs !== null && idx.data.datedDays) {
+      const i = Math.round((base - idx.datedStartMs) / 86400_000);
+      if (i >= 0 && i < idx.data.datedDays) dateIdx = i;
+    }
+    return { base, dayType: dayTypeFor(base + 12 * 3600_000), dateIdx };
   });
 }
 
@@ -57,6 +107,27 @@ function lowerBound(arr: number[], value: number): number {
   return lo;
 }
 
+const datedCache = new WeakMap<Pattern, Map<number, number[]>>();
+
+/** Výjezdy vzoru v daný provozní den – přesně podle kalendáře, jinak podle typu dne. */
+export function timesFor(pattern: Pattern, day: ServiceDay): number[] {
+  if (day.dateIdx < 0 || !pattern.dated) return pattern.times[day.dayType] ?? [];
+  let byDay = datedCache.get(pattern);
+  if (!byDay) {
+    byDay = new Map();
+    datedCache.set(pattern, byDay);
+  }
+  let list = byDay.get(day.dateIdx);
+  if (!list) {
+    const bit = 1 << day.dateIdx;
+    const merged: number[] = [];
+    for (const [mask, times] of pattern.dated) if (mask & bit) merged.push(...times);
+    list = [...new Set(merged)].sort((a, b) => a - b);
+    byDay.set(day.dateIdx, list);
+  }
+  return list;
+}
+
 export interface Trip {
   /** epoch ms výjezdu spoje z první zastávky vzoru */
   start: number;
@@ -67,8 +138,8 @@ export function nextTrips(pattern: Pattern, pos: number, fromMs: number, days: S
   const out: Trip[] = [];
   const offset = pattern.offsets[pos];
   for (const day of days) {
-    const times = pattern.times[day.dayType];
-    if (!times || times.length === 0) continue;
+    const times = timesFor(pattern, day);
+    if (times.length === 0) continue;
     const threshold = (fromMs - day.base) / 60_000 - offset;
     let i = lowerBound(times, threshold);
     let taken = 0;
@@ -110,6 +181,10 @@ function makeLeg(idx: NetworkIndex, p: number, fromPos: number, toPos: number, t
     delayMin: null,
     stopsCount: toPos - fromPos,
     fromPlatform: platformAt(idx, pattern, fromPos),
+    path: pattern.stops.slice(fromPos, toPos + 1).map((si, i) => {
+      const st = idx.data.stops[si];
+      return { name: st.name, lat: st.lat, lon: st.lon, time: trip.start + pattern.offsets[fromPos + i] * 60_000 };
+    }),
   };
 }
 
@@ -183,7 +258,7 @@ export interface BoardDeparture {
 export function departuresFrom(idx: NetworkIndex, stopId: string, fromMs: number, horizonMin: number, limit: number): BoardDeparture[] {
   const s = idx.byId.get(stopId);
   if (s === undefined) return [];
-  const days = serviceDays(fromMs);
+  const days = serviceDays(idx, fromMs);
   const untilMs = fromMs + horizonMin * 60_000;
   const seen = new Set<string>();
   const out: BoardDeparture[] = [];
@@ -223,6 +298,8 @@ export interface RouteOptions {
   transferBufferMin?: number;
   /** konkrétní cílové zastávky (místo okruhu kolem cíle) */
   targetStopIds?: string[];
+  /** max. počet přestupů (1 nebo 2, výchozí 2) */
+  maxTransfers?: 1 | 2;
 }
 
 export const DEFAULT_ROUTE_OPTIONS: Omit<RouteOptions, "nowMs"> = {
@@ -244,13 +321,36 @@ function connectionId(legs: Leg[]): string {
   return legs.map((l) => `${l.line}@${l.fromStopId}@${l.departure}`).join("|");
 }
 
-/** Vyhledá přímé spoje a spoje s jedním přestupem z výchozí zastávky k cílovým souřadnicím. */
+/**
+ * Pěší přestup mezi dvěma nástupišti / zastávkami: kolik minut je potřeba podle stylu cestování
+ * a informace pro zobrazení.
+ */
+function transferNeed(idx: NetworkIndex, options: RouteOptions, fromPl: number, toPl: number, link: WalkLink | null): { needMin: number; info: TransferEstimate } {
+  let info: TransferEstimate;
+  if (link) {
+    const official = fromPl >= 0 && toPl >= 0 ? idx.transferTimes.get(pairKey(fromPl, toPl)) : undefined;
+    info = official !== undefined ? { walkMin: official, distanceM: link.distanceM, official: true } : { walkMin: link.walkMin, distanceM: link.distanceM, official: link.official };
+  } else info = transferWalk(idx, fromPl, toPl);
+  const needMin = Math.max(options.transferMin, info.walkMin * (options.transferWalkFactor ?? 1) + (options.transferBufferMin ?? 0));
+  return { needMin, info };
+}
+
+function annotateTransfer(leg: Leg, info: TransferEstimate) {
+  leg.transferWalkMin = info.walkMin;
+  leg.transferDistanceM = info.distanceM === null ? null : Math.round(info.distanceM);
+  leg.transferOfficial = info.official;
+}
+
+/**
+ * Vyhledá přímé spoje a spoje s jedním či dvěma přestupy z výchozí zastávky k cílovým souřadnicím.
+ * Přestupovat lze na stejné zastávce i pěšky na sousední zastávku (oficiální časy IDS JMK / vzdálenost).
+ */
 export function findConnections(idx: NetworkIndex, originId: string, target: LatLon, options: RouteOptions): Connection[] {
   const origin = idx.byId.get(originId);
   if (origin === undefined) return [];
   const fromMs = options.fromMs ?? options.nowMs;
   const untilMs = fromMs + options.horizonMin * 60_000;
-  const days = serviceDays(fromMs);
+  const days = serviceDays(idx, fromMs);
   const patternOk = options.patternFilter ?? (() => true);
   const targets = (
     options.targetStopIds && options.targetStopIds.length > 0
@@ -258,32 +358,29 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
       : targetStops(idx, target, options.targetRadiusM, options.walkSpeedKmh, options.detour)
   ).filter((t) => t.index !== origin);
   if (targets.length === 0) return [];
+  const targetWalk = new Map(targets.map((t) => [t.index, t.walkMin]));
 
   // vzor -> pozice, kde lze vystoupit u cíle
   const destByPattern = new Map<number, DestHit[]>();
-  for (const t of targets) {
-    idx.data.patterns.forEach((pattern, p) => {
-      if (!patternOk(pattern)) return;
-      pattern.stops.forEach((s, pos) => {
-        if (s === t.index && pos > 0) {
-          const list = destByPattern.get(p) ?? [];
-          list.push({ pos, walkMin: t.walkMin });
-          destByPattern.set(p, list);
-        }
-      });
-    });
+  for (const [stopIdx, walkMin] of targetWalk) {
+    for (const v of idx.alights[stopIdx]) {
+      if (!patternOk(idx.data.patterns[v.p])) continue;
+      const list = destByPattern.get(v.p) ?? [];
+      list.push({ pos: v.pos, walkMin });
+      destByPattern.set(v.p, list);
+    }
   }
 
-  // přestupní zastávky: stop -> [{vzor, pozice nástupu}]
+  // přestupní zastávky do „cílových“ vzorů: stanice -> [{vzor, pozice nástupu}]
   const transferAt = new Map<number, { p: number; pos: number }[]>();
   for (const [p, hits] of destByPattern) {
     const pattern = idx.data.patterns[p];
     const maxPos = Math.max(...hits.map((h) => h.pos));
     for (let pos = 0; pos < maxPos; pos++) {
-      const s = pattern.stops[pos];
-      const list = transferAt.get(s) ?? [];
+      const st = pattern.stops[pos];
+      const list = transferAt.get(st) ?? [];
       list.push({ p, pos });
-      transferAt.set(s, list);
+      transferAt.set(st, list);
     }
   }
 
@@ -304,7 +401,17 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
     return best;
   };
 
+  const penaltyMs = (options.transferPenaltyMin ?? 3) * 60_000;
   const results = new Map<string, Connection>();
+  /** nejlepší zobecněný příjezd pro každý odjezd z výchozí zastávky – levné předfiltrování kandidátů */
+  const bestByDep = new Map<string, number>();
+  const worthIt = (depKey: string, arrival: number, transfers: number) => {
+    const g = arrival + transfers * penaltyMs;
+    const prev = bestByDep.get(depKey);
+    if (prev !== undefined && prev <= g) return false;
+    bestByDep.set(depKey, g);
+    return true;
+  };
   const push = (legs: Leg[], walkMin: number) => {
     const id = connectionId(legs);
     const last = legs[legs.length - 1];
@@ -320,40 +427,104 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
     if (!prev || prev.arrival > conn.arrival) results.set(id, conn);
   };
 
+  /** z dané stanice lze přestoupit na ni samotnou nebo dojít na sousední */
+  const boardStations = (st: number): { station: number; link: WalkLink | null }[] => [{ station: st, link: null }, ...idx.neighbors[st].map((l) => ({ station: l.to, link: l }))];
+  const canFinishAt = (st: number) => transferAt.has(st) || idx.neighbors[st].some((l) => transferAt.has(l.to));
+
+  /** dokončení cesty: z (pattern A, pozice k, příjezd) přestup do cílového vzoru; úseky se staví až při zlepšení */
+  const finish = (depKey: string, prevCount: number, prevLegs: () => Leg[], fromPattern: Pattern, k: number, arriveAt: number) => {
+    const st = fromPattern.stops[k];
+    for (const { station, link } of boardStations(st)) {
+      const opts = transferAt.get(station);
+      if (!opts) continue;
+      for (const o of opts) {
+        const second = idx.data.patterns[o.p];
+        if (second.line === fromPattern.line) continue;
+        const exit2 = bestExit(o.p, o.pos);
+        if (!exit2) continue;
+        const { needMin, info } = transferNeed(idx, options, fromPattern.platforms?.[k] ?? -1, second.platforms?.[o.pos] ?? -1, link);
+        const next = nextTrips(second, o.pos, arriveAt + Math.ceil(needMin * 60) * 1000, days, 1, untilMs + 60 * 60_000);
+        if (next.length === 0) continue;
+        const arrival = next[0].start + second.offsets[exit2.pos] * 60_000 + Math.round(exit2.walkMin) * 60_000;
+        if (!worthIt(depKey, arrival, prevCount)) continue;
+        const leg = makeLeg(idx, o.p, o.pos, exit2.pos, next[0]);
+        annotateTransfer(leg, info);
+        push([...prevLegs(), leg], exit2.walkMin);
+      }
+    }
+  };
+
+  // odjezdy z výchozí zastávky
+  const originTrips: { visit: StopVisit; pattern: Pattern; trip: Trip; depKey: string; dep: number }[] = [];
   for (const visit of idx.visits[origin]) {
     const pattern = idx.data.patterns[visit.p];
     if (!patternOk(pattern)) continue;
-    const trips = nextTrips(pattern, visit.pos, fromMs, days, options.departuresPerPattern, untilMs);
-    if (trips.length === 0) continue;
+    for (const trip of nextTrips(pattern, visit.pos, fromMs, days, options.departuresPerPattern, untilMs)) {
+      const dep = trip.start + pattern.offsets[visit.pos] * 60_000;
+      originTrips.push({ visit, pattern, trip, dep, depKey: `${pattern.line}@${dep}` });
+    }
+  }
 
-    // přímé spojení
+  // přímé spoje a jeden přestup
+  for (const { visit, pattern, trip, depKey } of originTrips) {
     const exit = bestExit(visit.p, visit.pos);
     if (exit) {
-      for (const trip of trips) push([makeLeg(idx, visit.p, visit.pos, exit.pos, trip)], exit.walkMin);
+      const arrival = trip.start + pattern.offsets[exit.pos] * 60_000 + Math.round(exit.walkMin) * 60_000;
+      if (worthIt(depKey, arrival, 0)) push([makeLeg(idx, visit.p, visit.pos, exit.pos, trip)], exit.walkMin);
     }
+    for (let k = visit.pos + 1; k < pattern.stops.length; k++) {
+      if (!canFinishAt(pattern.stops[k])) continue;
+      finish(depKey, 1, () => [makeLeg(idx, visit.p, visit.pos, k, trip)], pattern, k, trip.start + pattern.offsets[k] * 60_000);
+    }
+  }
 
-    // jeden přestup
-    for (const trip of trips) {
+  // dva přestupy – jen když předchozí kola nenašla dost spojů (typicky cesty z okraje na okraj)
+  // stačí, když máme aspoň 2 spoje a nejrychlejší cesta trvá do 30 min (delší cesty mívají lepší variantu se 2 přestupy)
+  const bestArrival = Math.min(...[...results.values()].map((c) => c.arrival));
+  const enough = results.size >= 2 && bestArrival - fromMs <= 30 * 60_000;
+  if (options.maxTransfers !== 1 && !enough) {
+    const seen = new Set<string>();
+    const firstTrips = [...originTrips].sort((a, b) => a.dep - b.dep).filter((o) => (seen.has(o.depKey) ? false : (seen.add(o.depKey), true))).slice(0, 8);
+    for (const { visit, pattern, trip, depKey } of firstTrips) {
+      const labels = new Map<number, { arr: number; k: number; p: number; boardPos: number; pos: number; start: number; info: TransferEstimate }>();
       for (let k = visit.pos + 1; k < pattern.stops.length; k++) {
-        const s = pattern.stops[k];
-        const options2 = transferAt.get(s);
-        if (!options2) continue;
-        const arriveAt = trip.start + pattern.offsets[k] * 60_000;
-        for (const o of options2) {
-          const second = idx.data.patterns[o.p];
-          if (second.line === pattern.line) continue;
-          const exit2 = bestExit(o.p, o.pos);
-          if (!exit2) continue;
-          const tw = transferWalk(idx, pattern.platforms?.[k] ?? -1, second.platforms?.[o.pos] ?? -1);
-          const needMin = Math.max(options.transferMin, tw.walkMin * (options.transferWalkFactor ?? 1) + (options.transferBufferMin ?? 0));
-          const next = nextTrips(second, o.pos, arriveAt + Math.ceil(needMin * 60) * 1000, days, 1, untilMs + 60 * 60_000);
-          if (next.length === 0) continue;
-          const leg2 = makeLeg(idx, o.p, o.pos, exit2.pos, next[0]);
-          leg2.transferWalkMin = tw.walkMin;
-          leg2.transferDistanceM = tw.distanceM === null ? null : Math.round(tw.distanceM);
-          leg2.transferOfficial = tw.official;
-          push([makeLeg(idx, visit.p, visit.pos, k, trip), leg2], exit2.walkMin);
+        const arr1 = trip.start + pattern.offsets[k] * 60_000;
+        for (const { station, link } of boardStations(pattern.stops[k])) {
+          const triedLines = new Set<string>();
+          for (const v of idx.visits[station]) {
+            const mid = idx.data.patterns[v.p];
+            if (mid.line === pattern.line || !patternOk(mid) || destByPattern.has(v.p)) continue;
+            const { needMin, info } = transferNeed(idx, options, pattern.platforms?.[k] ?? -1, mid.platforms?.[v.pos] ?? -1, link);
+            const nt = nextTrips(mid, v.pos, arr1 + Math.ceil(needMin * 60) * 1000, days, 1, untilMs);
+            if (nt.length === 0) continue;
+            const lineKey = `${mid.line}|${mid.headsign}|${nt[0].start + mid.offsets[v.pos] * 60_000}`;
+            if (triedLines.has(lineKey)) continue;
+            triedLines.add(lineKey);
+            for (let m = v.pos + 1; m < mid.stops.length; m++) {
+              const arr2 = nt[0].start + mid.offsets[m] * 60_000;
+              const st = mid.stops[m];
+              const prev = labels.get(st);
+              if (prev && prev.arr <= arr2) continue;
+              labels.set(st, { arr: arr2, k, p: v.p, boardPos: v.pos, pos: m, start: nt[0].start, info });
+            }
+          }
         }
+      }
+      for (const lab of labels.values()) {
+        const midPattern = idx.data.patterns[lab.p];
+        if (!canFinishAt(midPattern.stops[lab.pos])) continue;
+        finish(
+          depKey,
+          2,
+          () => {
+            const legB = makeLeg(idx, lab.p, lab.boardPos, lab.pos, { start: lab.start });
+            annotateTransfer(legB, lab.info);
+            return [makeLeg(idx, visit.p, visit.pos, lab.k, trip), legB];
+          },
+          midPattern,
+          lab.pos,
+          lab.arr,
+        );
       }
     }
   }
@@ -388,7 +559,7 @@ export function selectConnections(all: Connection[], limit: number, maxSpreadMin
   );
   // stejný odjezd i příjezd různými linkami (např. 1/25/37 na stejný přestup) → jen jedna varianta,
   // a to ta s nejdelším časem na přestup
-  const minGap = (c: Connection) => (c.legs.length > 1 ? c.legs[1].departure - c.legs[0].arrival : Infinity);
+  const minGap = (c: Connection) => (c.legs.length > 1 ? Math.min(...c.legs.slice(1).map((l, i) => l.departure - c.legs[i].arrival)) : Infinity);
   const unique = new Map<string, Connection>();
   for (const c of nonDominated) {
     const key = `${c.departure}|${c.arrival}|${c.transfers}|${c.legs[c.legs.length - 1].line}`;

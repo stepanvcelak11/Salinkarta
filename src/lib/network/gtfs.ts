@@ -157,6 +157,15 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
     if (!validTo || c.end_date > validTo) validTo = c.end_date;
   }
   const dates = representativeDates(opts.today ?? new Date(), validFrom, validTo);
+  // přesný kalendář na DATED_DAYS dní od dneška (pražské datum)
+  const DATED_DAYS = 30;
+  const todayP = pragueParts((opts.today ?? new Date()).getTime());
+  const datedStartUtc = Date.UTC(todayP.year, todayP.month - 1, todayP.day, 12);
+  const datedKeys: string[] = [];
+  for (let i = 0; i < DATED_DAYS; i++) {
+    const d = new Date(datedStartUtc + i * 86400_000);
+    datedKeys.push(`${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`);
+  }
   const exceptions = new Map<string, Map<string, string>>();
   for (const cd of calendarDates) {
     const m = exceptions.get(cd.service_id) ?? new Map<string, string>();
@@ -179,6 +188,7 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
   interface TripInfo {
     route: string;
     days: DayType[];
+    mask: number;
     headsign: string;
     stops: { seq: number; stop: string; dep: number }[];
   }
@@ -186,8 +196,12 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
   for (const t of read("trips.txt")) {
     if (!routes.has(t.route_id)) continue;
     const days = (Object.keys(dates) as DayType[]).filter((d) => serviceActive(t.service_id, dates[d]));
-    if (days.length === 0) continue;
-    trips.set(t.trip_id, { route: t.route_id, days, headsign: t.trip_headsign || "", stops: [] });
+    let mask = 0;
+    datedKeys.forEach((k, i) => {
+      if (serviceActive(t.service_id, k)) mask |= 1 << i;
+    });
+    if (days.length === 0 && mask === 0) continue;
+    trips.set(t.trip_id, { route: t.route_id, days, mask, headsign: t.trip_headsign || "", stops: [] });
   }
 
   // zastávky
@@ -225,7 +239,7 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
     return key;
   };
 
-  const patternMap = new Map<string, { route: string; headsign: string; stations: string[]; stopIds: string[]; offsets: number[]; times: Record<DayType, number[]> }>();
+  const patternMap = new Map<string, { route: string; headsign: string; stations: string[]; stopIds: string[]; offsets: number[]; times: Record<DayType, number[]>; dated: Map<number, number[]> }>();
   const counted = new Set<string>();
   for (const trip of trips.values()) {
     if (trip.stops.length < 2) continue;
@@ -246,10 +260,15 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
     const key = `${trip.route}|${ids.join(">")}|${offs.join(",")}`;
     let pat = patternMap.get(key);
     if (!pat) {
-      pat = { route: trip.route, headsign: trip.headsign, stations: seq, stopIds: ids, offsets: offs, times: { wd: [], sat: [], sun: [] } };
+      pat = { route: trip.route, headsign: trip.headsign, stations: seq, stopIds: ids, offsets: offs, times: { wd: [], sat: [], sun: [] }, dated: new Map<number, number[]>() };
       patternMap.set(key, pat);
     }
     for (const d of trip.days) pat.times[d].push(Math.round(start));
+    if (trip.mask) {
+      const list = pat.dated.get(trip.mask) ?? [];
+      list.push(Math.round(start));
+      pat.dated.set(trip.mask, list);
+    }
   }
 
   function stops2station(stopId: string): string | null {
@@ -317,6 +336,7 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
       offsets: offs.map((o) => o - base),
       platforms: plats,
       times: { wd: uniqSorted(pat.times.wd), sat: uniqSorted(pat.times.sat), sun: uniqSorted(pat.times.sun) },
+      dated: [...pat.dated.entries()].map(([m, t]) => [m >>> 0, uniqSorted(t)] as [number, number[]]),
     });
   }
 
@@ -345,5 +365,7 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
   for (const p of patterns) p.stops = p.stops.map((i) => remap.get(i)!);
   annotateStops(finalStops, patterns);
 
-  return { source: "gtfs", generatedAt: new Date().toISOString(), origin: opts.origin, stops: finalStops, platforms, patterns, transfers };
+  const ds = new Date(datedStartUtc);
+  const datedStart = `${ds.getUTCFullYear()}-${String(ds.getUTCMonth() + 1).padStart(2, "0")}-${String(ds.getUTCDate()).padStart(2, "0")}`;
+  return { source: "gtfs", generatedAt: new Date().toISOString(), origin: opts.origin, stops: finalStops, platforms, patterns, transfers, datedStart, datedDays: DATED_DAYS };
 }

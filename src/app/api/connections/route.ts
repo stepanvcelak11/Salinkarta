@@ -3,6 +3,7 @@ import { haversine, walkMinutes } from "@/lib/geo";
 import { DEFAULT_ROUTE_OPTIONS, findConnections } from "@/lib/network/router";
 import { cacheHeaders } from "@/lib/server/cache";
 import { json, latSchema, lonSchema, parseQuery, withTimeout } from "@/lib/server/http";
+import { after } from "next/server";
 import { getNetwork } from "@/lib/server/network";
 import { delayFor, getLineDelays, type LineDelays } from "@/lib/server/vehicles";
 import { TRAVEL_STYLE_PARAMS, TRAVEL_STYLES } from "@/lib/travelStyle";
@@ -21,6 +22,9 @@ const query = z.object({
   at: z.coerce.number().int().positive().optional(),
   style: z.enum(TRAVEL_STYLES).default("balanced"),
   /** čárkou oddělená ID cílových zastávek (volitelné) */
+  /** poloha uživatele – zkusí se i okolní zastávky (start z více zastávek) */
+  fromLat: latSchema.optional(),
+  fromLon: lonSchema.optional(),
   toStops: z
     .string()
     .max(600)
@@ -31,10 +35,11 @@ const query = z.object({
 export async function GET(req: Request) {
   const q = parseQuery(req.url, query);
   if (!q.ok) return q.res;
-  const { from, toLat, toLon, limit, speed, detour, at, style, toStops } = q.data;
+  const { from, toLat, toLon, limit, speed, detour, at, style, toStops, fromLat, fromLon } = q.data;
   const styleParams = TRAVEL_STYLE_PARAMS[style];
   const nowMs = at ?? Date.now();
-  const { index } = await getNetwork();
+  const { index, refresh } = await getNetwork();
+  if (refresh) after(() => refresh);
   const stopIdx = index.byId.get(from);
   const fromStop = stopIdx === undefined ? null : index.data.stops[stopIdx];
   const target = { lat: toLat, lon: toLon };
@@ -46,7 +51,7 @@ export async function GET(req: Request) {
 
   const distance = haversine(fromStop, target);
   const walkOnlyMin = distance <= 700 && !toStops.includes(from) ? Math.ceil(walkMinutes(distance, speed, detour)) : null;
-  const connections = findConnections(index, from, target, {
+  const routeOptions = {
     ...DEFAULT_ROUTE_OPTIONS,
     nowMs,
     limit,
@@ -58,7 +63,32 @@ export async function GET(req: Request) {
     transferBufferMin: styleParams.transferBufferMin,
     targetStopIds: toStops,
     departuresPerPattern: style === "rush" ? 6 : DEFAULT_ROUTE_OPTIONS.departuresPerPattern,
-  });
+  };
+  const connections = findConnections(index, from, target, routeOptions);
+
+  // start z okolních zastávek: když je z jiné zastávky do ~550 m výrazně rychlejší spoj, nabídni ho
+  if (fromLat !== undefined && fromLon !== undefined) {
+    const pos = { lat: fromLat, lon: fromLon };
+    const bestMain = connections.length ? Math.min(...connections.map((c) => c.arrival)) : Infinity;
+    const alts = index.data.stops
+      .map((s) => ({ s, d: haversine(pos, s) }))
+      .filter((x) => x.s.id !== from && x.d <= 550 && !toStops.includes(x.s.id))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 3);
+    let bestAlt: (typeof connections)[number] | null = null;
+    for (const { s, d } of alts) {
+      const walk = Math.ceil(walkMinutes(d, speed, detour));
+      // na vedlejší zastávku jdeš déle než na vybranou – spoj musí odjet až po příchodu
+      const found = findConnections(index, s.id, target, { ...routeOptions, limit: 2, fromMs: nowMs + walk * 60_000 });
+      for (const c of found) {
+        if (c.arrival <= bestMain - 3 * 60_000 && (!bestAlt || c.arrival < bestAlt.arrival)) bestAlt = { ...c, originWalkMin: walk };
+      }
+    }
+    if (bestAlt) {
+      connections.push(bestAlt);
+      connections.sort((a, b) => a.departure - b.departure);
+    }
+  }
 
   const delays = await withTimeout<LineDelays | null>(getLineDelays(), 1500, null);
   for (const c of connections) {
