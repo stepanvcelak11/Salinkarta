@@ -52,6 +52,11 @@ export function ParkingSheet({ open, onClose, position, now }: { open: boolean; 
             </>
           )}
         </section>
+        {zones.data?.source === "data.brno" && zone && (
+          <p className="flex items-start gap-1.5 px-1 text-xs text-muted">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Hranice zón: data.brno.cz. Sazby a časy jsou orientační – platí značení na místě a ParkSimply.
+          </p>
+        )}
         {zones.data?.source === "fallback" && (
           <p className="flex items-start gap-1.5 px-1 text-xs text-muted">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Hranice a sazby zón jsou orientační (záložní data). Platí vždy značení na místě a ParkSimply.

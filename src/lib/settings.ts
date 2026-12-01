@@ -41,10 +41,10 @@ export type Settings = z.infer<typeof settingsSchema>;
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
   destinations: [
-    { id: "home", label: "Domů", icon: "home", role: "home", placeName: "Královo Pole, nádraží", lat: 49.23395, lon: 16.59312, priority: 0 },
-    { id: "work", label: "Práce / Škola", icon: "work", role: "work", placeName: "Technologický park", lat: 49.23016, lon: 16.57622, priority: 1 },
-    { id: "station", label: "Hlavní nádraží", icon: "station", role: "other", placeName: "Hlavní nádraží", lat: 49.19072, lon: 16.61255, priority: 2 },
-    { id: "shop", label: "Nákup", icon: "shop", role: "other", placeName: "Česká (centrum)", lat: 49.19857, lon: 16.60535, priority: 3 },
+    { id: "home", label: "Domů", icon: "home", role: "home", placeName: "Královo Pole, nádraží", lat: 49.22986, lon: 16.59559, priority: 0 },
+    { id: "work", label: "Práce / Škola", icon: "work", role: "work", placeName: "Technologický park", lat: 49.23156, lon: 16.5769, priority: 1 },
+    { id: "station", label: "Hlavní nádraží", icon: "station", role: "other", placeName: "Hlavní nádraží", lat: 49.19179, lon: 16.61286, priority: 2 },
+    { id: "shop", label: "Nákup", icon: "shop", role: "other", placeName: "Česká (centrum)", lat: 49.19794, lon: 16.60592, priority: 3 },
   ],
   weights: { ...DEFAULT_WEIGHTS },
   radiusM: 600,

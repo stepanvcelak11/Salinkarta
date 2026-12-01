@@ -16,6 +16,7 @@ function isObj(v: unknown): v is Json {
 
 /** Pokud jde o ArcGIS „…/FeatureServer/0“ bez /query, doplní dotaz na GeoJSON v WGS84. */
 export function arcgisQueryUrl(url: string): string {
+  if (/\/(FeatureServer|MapServer)\/?$/i.test(url)) url = `${url.replace(/\/$/, "")}/0`;
   if (/\/(FeatureServer|MapServer)\/\d+\/?$/i.test(url)) {
     return `${url.replace(/\/$/, "")}/query?where=1%3D1&outFields=*&outSR=4326&f=geojson`;
   }
@@ -41,6 +42,11 @@ function normPair(pair: unknown): [number, number] | null {
 function normRing(ring: unknown): [number, number][] {
   if (!Array.isArray(ring)) return [];
   return ring.map(normPair).filter((p): p is [number, number] => p !== null);
+}
+
+function pickRaw(props: Record<string, unknown>, keys: string[]): unknown {
+  const k = Object.keys(props).find((key) => keys.includes(key.toLowerCase()));
+  return k === undefined || props[k] === null || props[k] === "" ? NaN : props[k];
 }
 
 export function normalizeFeatures(json: unknown): GeoFeature[] {
@@ -70,6 +76,12 @@ export function normalizeFeatures(json: unknown): GeoFeature[] {
       } else if (Array.isArray(g.rings)) {
         rings = g.rings.map(normRing);
       }
+    }
+    if (!point) {
+      // některé vrstvy (např. obsazenost parkovišť) nemají geometrii, jen atributy se souřadnicemi
+      const lat = Number(pickRaw(props, ["latitude", "lat", "y_wgs", "wgs_lat"]));
+      const lon = Number(pickRaw(props, ["longitude", "lon", "lng", "x_wgs", "wgs_lon"]));
+      if (Number.isFinite(lat) && Number.isFinite(lon) && lat !== 0 && lon !== 0) point = { lat, lon };
     }
     if (!point && rings.length > 0 && rings[0].length > 0) {
       const r = rings[0];

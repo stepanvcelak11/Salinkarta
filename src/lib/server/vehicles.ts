@@ -27,10 +27,10 @@ export function normHeadsign(s: string): string {
 
 /** Odhad zpoždění linek z aktuálních poloh vozidel DPMB (data.brno / gis.brno.cz). */
 export async function getLineDelays(): Promise<LineDelays> {
-  const url = env(
-    "BRNO_VEHICLES_URL",
-    "https://gis.brno.cz/ags1/rest/services/Hosted/ODAE_public_transit_positional_feature_service/FeatureServer/0/query?where=1%3D1&outFields=*&f=json",
-  );
+  // Veřejný živý feed poloh vozidel DPMB není v katalogu data.brno.cz k dispozici –
+  // pokud ho máš (ArcGIS vrstva s poli linename/delay), nastav BRNO_VEHICLES_URL.
+  const url = env("BRNO_VEHICLES_URL");
+  if (!url) return { byLine: new Map(), byLineHeadsign: new Map() };
   return cached("vehicles", 30_000, async () => {
     const features = await fetchFeatures(url, 5000);
     const lines = new Map<string, number[]>();

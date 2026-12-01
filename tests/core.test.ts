@@ -101,3 +101,18 @@ describe("mimořádnosti", () => {
     expect(items[0].url).toBe("https://www.dpmb.cz/x");
   });
 });
+
+describe("DPMB – změny v dopravě (HTML)", () => {
+  it("načte strukturované výluky s linkami", async () => {
+    const { readFileSync } = await import("node:fs");
+    const html = readFileSync(new URL("./fixtures/dpmb-zmeny.html", import.meta.url), "utf8");
+    const all = parseDisruptions(html, "https://www.dpmb.cz/zmeny-v-doprave", new Date(Date.UTC(2026, 11, 1, 14, 0)));
+    expect(all.length).toBeGreaterThan(0);
+    expect(all.every((d) => d.title.length > 0)).toBe(true);
+    expect(all.some((d) => d.lines.length > 0)).toBe(true);
+    expect(all[0].url).toMatch(/^https:\/\/www\.dpmb\.cz\//);
+    // v daleké budoucnosti jsou všechny výluky s koncem platnosti již neaktivní
+    const future = parseDisruptions(html, "https://www.dpmb.cz/zmeny-v-doprave", new Date(Date.UTC(2099, 0, 1)));
+    expect(future.length).toBeLessThan(all.length);
+  });
+});

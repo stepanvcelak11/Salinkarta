@@ -7,4 +7,3 @@ next-env.d.ts
 .vercel
 .DS_Store
 .cache
-data/network.gtfs.json

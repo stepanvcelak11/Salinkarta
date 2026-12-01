@@ -5,7 +5,7 @@ import { cached, env, fetchText } from "./cache";
 
 /** Aktuální mimořádnosti a výluky DPMB (RSS nebo HTML), cache 5 minut. */
 export async function getDisruptions(): Promise<DisruptionsResponse> {
-  const urls = env("DPMB_DISRUPTIONS_URLS", "https://www.dpmb.cz/rss/mimoradnosti,https://www.dpmb.cz/mimoradnosti")
+  const urls = env("DPMB_DISRUPTIONS_URLS", "https://www.dpmb.cz/zmeny-v-doprave,https://www.dpmb.cz/rss.xml")
     .split(",")
     .map((u) => u.trim())
     .filter(Boolean);

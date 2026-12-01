@@ -12,7 +12,7 @@ export interface FallbackStop {
 }
 
 export const FALLBACK_STOPS: FallbackStop[] = [
-  { name: "Hlavní nádraží", lat: 49.19072, lon: 16.61255 },
+  { name: "Hlavní nádraží", lat: 49.19179, lon: 16.61286 },
   { name: "Nové sady", lat: 49.18878, lon: 16.60598 },
   { name: "Václavská", lat: 49.18858, lon: 16.59812 },
   { name: "Mendlovo náměstí", lat: 49.19152, lon: 16.59352 },
@@ -39,11 +39,11 @@ export const FALLBACK_STOPS: FallbackStop[] = [
   { name: "Kounicova", lat: 49.20328, lon: 16.59872 },
   { name: "Klusáčkova", lat: 49.21252, lon: 16.59718 },
   { name: "Semilasso", lat: 49.22648, lon: 16.59652 },
-  { name: "Královo Pole, nádraží", lat: 49.23395, lon: 16.59312 },
+  { name: "Královo Pole, nádraží", lat: 49.22986, lon: 16.59559 },
   { name: "Řečkovice", lat: 49.24952, lon: 16.58352 },
   { name: "Palackého vrch", lat: 49.22492, lon: 16.58298 },
   { name: "Kolejní", lat: 49.23128, lon: 16.57925 },
-  { name: "Technologický park", lat: 49.23016, lon: 16.57622 },
+  { name: "Technologický park", lat: 49.23156, lon: 16.5769 },
   { name: "Úzká", lat: 49.18758, lon: 16.61552 },
   { name: "Zvonařka", lat: 49.18712, lon: 16.61872 },
   { name: "Komárov", lat: 49.17648, lon: 16.62462 },

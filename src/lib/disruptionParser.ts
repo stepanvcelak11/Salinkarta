@@ -88,8 +88,54 @@ function makeItem(title: string, body: string, url: string | null, pub: string |
   };
 }
 
+const CZ_DATE = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+function fmtIso(iso: string | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : CZ_DATE.format(d);
+}
+
+/**
+ * Strukturovaná stránka DPMB „Změny v dopravě“ (Drupal): články typu „vyluka“ / „event“
+ * s polem linek (taxonomie „linky“) a platností od–do.
+ */
+export function parseDpmbChanges(html: string, baseUrl: string, now = new Date()): Disruption[] {
+  const blocks = html.match(/<article[^>]+node--type-(?:vyluka|event|zmena|mimoradnost)[^>]*>[\s\S]*?<\/article>/gi) ?? [];
+  const out: Disruption[] = [];
+  for (const b of blocks) {
+    const title = stripTags(/field--name-title[^>]*>([\s\S]*?)<\/span>/i.exec(b)?.[1] ?? /<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/i.exec(b)?.[1] ?? "").replace(/\s+/g, " ").trim();
+    if (!title) continue;
+    const linesHtml = /field--name-field-linka[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<\/div>(?:\s*<\/div>)?/i.exec(b)?.[0] ?? "";
+    const lineTerms = [...b.matchAll(/vocabulary-linky[\s\S]*?field--name-name[^>]*>\s*([^<]+?)\s*</gi)].map((m) => m[1].trim().toUpperCase());
+    const from = /field--name-field-platnost-od[\s\S]*?<time datetime="([^"]+)"/i.exec(b)?.[1];
+    const to = /field--name-field-platnost-do[\s\S]*?<time datetime="([^"]+)"/i.exec(b)?.[1];
+    if (to && new Date(to).getTime() < now.getTime()) continue;
+    // plánované výluky zobrazíme až den před začátkem
+    if (from && new Date(from).getTime() > now.getTime() + 24 * 3600_000) continue;
+    const body = /field--name-body[^>]*>([\s\S]*?)<\/div>/i.exec(b)?.[1] ?? "";
+    const delay = /field--name-field-zdrzeni[\s\S]*?field__item">\s*([^<]+)</i.exec(b)?.[1]?.trim();
+    const direction = /field--name-field-smer[\s\S]*?field__item">\s*([^<]+)</i.exec(b)?.[1]?.trim();
+    const href = /<a href="([^"]+)"/i.exec(b)?.[1] ?? null;
+    const description = [stripTags(body), delay ? `Zdržení: ${delay} min` : "", direction ? `Směr: ${direction}` : ""].filter(Boolean).join("\n").slice(0, 1200);
+    const lines = lineTerms.length ? [...new Set(lineTerms)] : extractLines(`${title}\n${description}${linesHtml}`);
+    let url: string | null = null;
+    try {
+      url = href ? new URL(decodeEntities(href), baseUrl).toString() : null;
+    } catch {
+      url = null;
+    }
+    out.push({ id: hashId(title + (url ?? "") + (from ?? "")), title, description, lines, url, validFrom: fmtIso(from), validTo: fmtIso(to) });
+  }
+  return out;
+}
+
 /** Parser RSS/Atom i HTML stránky mimořádností DPMB. */
 export function parseDisruptions(body: string, baseUrl: string, now = new Date()): Disruption[] {
+  if (/node--type-(?:vyluka|event)/.test(body)) {
+    const structured = parseDpmbChanges(body, baseUrl, now);
+    if (structured.length > 0 || !/<rss/i.test(body)) return structured;
+  }
   const items: Disruption[] = [];
   const abs = (href: string | null) => {
     if (!href) return null;

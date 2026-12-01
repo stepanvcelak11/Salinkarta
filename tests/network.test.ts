@@ -20,7 +20,7 @@ describe("záložní síť", () => {
   });
 
   it("přímý spoj Česká → Technologický park (12/32)", () => {
-    const res = findConnections(idx, "ceska", { lat: 49.23016, lon: 16.57622 }, { ...DEFAULT_ROUTE_OPTIONS, nowMs: wedMorning });
+    const res = findConnections(idx, "ceska", { lat: 49.23156, lon: 16.5769 }, { ...DEFAULT_ROUTE_OPTIONS, nowMs: wedMorning });
     expect(res.length).toBeGreaterThan(0);
     expect(res.length).toBeLessThanOrEqual(4);
     expect(res[0].legs[0].fromStopId).toBe("ceska");
@@ -31,7 +31,7 @@ describe("záložní síť", () => {
   });
 
   it("spoj s přestupem Mendlovo náměstí → Královo Pole, nádraží", () => {
-    const res = findConnections(idx, "mendlovo-namesti", { lat: 49.23395, lon: 16.59312 }, { ...DEFAULT_ROUTE_OPTIONS, nowMs: wedMorning });
+    const res = findConnections(idx, "mendlovo-namesti", { lat: 49.22986, lon: 16.59559 }, { ...DEFAULT_ROUTE_OPTIONS, nowMs: wedMorning });
     expect(res.length).toBeGreaterThan(0);
     const c = res[0];
     expect(c.legs[c.legs.length - 1].arrival).toBeGreaterThan(c.legs[0].departure);
@@ -40,7 +40,7 @@ describe("záložní síť", () => {
 
   it("noční rozjezd domů", () => {
     const night = Date.UTC(2026, 11, 2, 22, 40); // 23:40 Praha
-    const opts = findNightOptions(idx, { position: { lat: 49.19072, lon: 16.61255 }, originStopId: "hlavni-nadrazi", home: { lat: 49.23395, lon: 16.59312 }, nowMs: night, walkSpeedKmh: 4.8, detour: 1.25 });
+    const opts = findNightOptions(idx, { position: { lat: 49.19072, lon: 16.61255 }, originStopId: "hlavni-nadrazi", home: { lat: 49.22986, lon: 16.59559 }, nowMs: night, walkSpeedKmh: 4.8, detour: 1.25 });
     expect(opts.length).toBeGreaterThan(0);
     expect(opts[0].nightLeg.line).toMatch(/^N/);
     expect(opts[0].leaveBy).toBeGreaterThanOrEqual(night - 30_000);
@@ -48,7 +48,7 @@ describe("záložní síť", () => {
 
   it("noční spoj z daleka přes uzel", () => {
     const night = Date.UTC(2026, 11, 2, 21, 30); // 22:30
-    const opts = findNightOptions(idx, { position: { lat: 49.21068, lon: 16.68356 }, originStopId: "lisen-mifkova", home: { lat: 49.23016, lon: 16.57622 }, nowMs: night, walkSpeedKmh: 4.8, detour: 1.25 });
+    const opts = findNightOptions(idx, { position: { lat: 49.21068, lon: 16.68356 }, originStopId: "lisen-mifkova", home: { lat: 49.23156, lon: 16.5769 }, nowMs: night, walkSpeedKmh: 4.8, detour: 1.25 });
     expect(opts.length).toBeGreaterThan(0);
     expect(opts[0].access.kind).toBe("transit");
     expect(opts[0].boardStop.id).toBe("hlavni-nadrazi");
@@ -58,14 +58,14 @@ describe("záložní síť", () => {
 
   it("odpoledne z Mendlova náměstí domů do KP nejede přes Řečkovice zpět", () => {
     const t = Date.UTC(2026, 11, 2, 13, 45);
-    const opts = findNightOptions(idx, { position: { lat: 49.1918, lon: 16.5941 }, originStopId: "mendlovo-namesti", home: { lat: 49.23395, lon: 16.59312 }, nowMs: t, walkSpeedKmh: 4.8, detour: 1.25 });
+    const opts = findNightOptions(idx, { position: { lat: 49.1918, lon: 16.5941 }, originStopId: "mendlovo-namesti", home: { lat: 49.22986, lon: 16.59559 }, nowMs: t, walkSpeedKmh: 4.8, detour: 1.25 });
     expect(opts.length).toBeGreaterThan(0);
     for (const o of opts) expect(o.boardStop.id).not.toBe("reckovice");
   });
 
   it("poslední denní spoj", () => {
     const evening = Date.UTC(2026, 11, 2, 19, 0);
-    const c = findLastDayConnection(idx, "ceska", { lat: 49.23016, lon: 16.57622 }, evening, 4.8, 1.25);
+    const c = findLastDayConnection(idx, "ceska", { lat: 49.23156, lon: 16.5769 }, evening, 4.8, 1.25);
     expect(c).not.toBeNull();
     expect(c!.legs.every((l) => !l.night)).toBe(true);
     expect(c!.departure).toBeGreaterThan(pragueMidnight(evening) + 22 * 3600_000);
