@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { GpsAverager, type GpsAverage } from "@/lib/gpsAverage";
 import { SIMULATED_PLACES } from "@/lib/places";
 import type { LatLon } from "@/lib/types";
 
@@ -9,6 +10,8 @@ export type LocationStatus = "pending" | "ok" | "denied" | "unavailable" | "simu
 export interface LocationState {
   position: LatLon | null;
   accuracyM: number | null;
+  /** zpřesnění průměrováním (když stojíš na místě) */
+  refined: GpsAverage | null;
   status: LocationStatus;
   label: string;
   retry: () => void;
@@ -20,12 +23,15 @@ export function useLocation(mode: "gps" | "simulated", simulatedPlaceId: string)
   const [accuracyM, setAccuracy] = useState<number | null>(null);
   const [status, setStatus] = useState<LocationStatus>("pending");
   const [attempt, setAttempt] = useState(0);
+  const [refined, setRefined] = useState<GpsAverage | null>(null);
+  const averager = useRef(new GpsAverager());
 
   useEffect(() => {
     if (mode === "simulated") {
       const place = SIMULATED_PLACES.find((p) => p.id === simulatedPlaceId) ?? SIMULATED_PLACES[0];
       setPosition({ lat: place.lat, lon: place.lon });
       setAccuracy(null);
+      setRefined(null);
       setStatus("simulated");
       return;
     }
@@ -35,10 +41,22 @@ export function useLocation(mode: "gps" | "simulated", simulatedPlaceId: string)
     }
     setStatus((s) => (s === "ok" ? s : "pending"));
     let active = true;
+    averager.current.reset();
     const onPos = (pos: GeolocationPosition) => {
       if (!active) return;
-      setPosition({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-      setAccuracy(Math.round(pos.coords.accuracy));
+      const c = pos.coords;
+      // stará poloha z mezipaměti do průměru nepatří
+      const fresh = Date.now() - pos.timestamp < 30_000;
+      const avg = fresh ? averager.current.add({ lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, t: pos.timestamp, speed: c.speed }) : null;
+      if (avg?.averaging) {
+        setPosition({ lat: avg.lat, lon: avg.lon });
+        setAccuracy(Math.max(1, Math.round(avg.sigmaM * 2)));
+        setRefined(avg);
+      } else {
+        setPosition({ lat: c.latitude, lon: c.longitude });
+        setAccuracy(Math.round(c.accuracy));
+        setRefined(null);
+      }
       setStatus("ok");
     };
     const onErr = (err: GeolocationPositionError) => {
@@ -60,12 +78,14 @@ export function useLocation(mode: "gps" | "simulated", simulatedPlaceId: string)
     status === "simulated"
       ? `Simulace: ${(SIMULATED_PLACES.find((p) => p.id === simulatedPlaceId) ?? SIMULATED_PLACES[0]).name}`
       : status === "ok"
-        ? `GPS${accuracyM ? ` ±${accuracyM} m` : ""}`
+        ? refined
+          ? `GPS zpřesněno ±${accuracyM} m · ${refined.n} měření`
+          : `GPS${accuracyM ? ` ±${accuracyM} m` : ""}`
         : status === "pending"
           ? "Zjišťuji polohu…"
           : status === "denied"
             ? "Poloha zamítnuta"
             : "Poloha nedostupná";
 
-  return { position: mode === "simulated" || status === "ok" ? position : null, accuracyM, status, label, retry };
+  return { position: mode === "simulated" || status === "ok" ? position : null, accuracyM, refined: status === "ok" ? refined : null, status, label, retry };
 }

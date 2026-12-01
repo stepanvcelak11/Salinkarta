@@ -1,0 +1,121 @@
+/** Načtení MapLibre + PMTiles až na požádání (≈1 MB knihoven se nestahuje při startu appky). */
+import type { Map as MlMap } from "maplibre-gl";
+import type { Mode, Stop } from "@/lib/types";
+import { PALETTES, FONT, FONT_B, type MapVariant } from "./style";
+
+/**
+ * Data mapy: soubor PMTiles s celým Českem z AR Geodetu (worker čte po kouskách přes HTTP Range).
+ * Jde přepsat proměnnou NEXT_PUBLIC_MAP_PMTILES_URL (např. vlastní výřez Brna).
+ */
+export const PMTILES_URL = process.env.NEXT_PUBLIC_MAP_PMTILES_URL || "https://ar-geodet-api.ar-geodet.workers.dev/mapa/cz.pmtiles";
+/** Glyfy písma Noto Sans – vlastní kopie v /public, ať popisky nezávisí na cizím CDN. */
+export const GLYPHS_BASE = "/map/fonts";
+
+export const MODE_COLOR: Record<Mode, string> = { tram: "#D8232A", trolleybus: "#00913F", bus: "#0A6CB7" };
+export const NIGHT_COLOR = "#24305E";
+
+type MapLib = typeof import("maplibre-gl");
+let libPromise: Promise<MapLib> | null = null;
+
+export function loadMapLib(): Promise<MapLib> {
+  if (!libPromise) {
+    libPromise = Promise.all([import("maplibre-gl"), import("pmtiles")])
+      .then(([ml, pm]) => {
+        const lib = ((ml as unknown as { default?: MapLib }).default ?? ml) as MapLib;
+        const protocol = new pm.Protocol();
+        lib.addProtocol("pmtiles", protocol.tile);
+        return lib;
+      })
+      .catch((e) => {
+        libPromise = null;
+        throw e;
+      });
+  }
+  return libPromise;
+}
+
+export function mapVariant(): MapVariant {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "noc" : "den";
+}
+
+export function hasWebGL(): boolean {
+  try {
+    const c = document.createElement("canvas");
+    return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl")));
+  } catch {
+    return false;
+  }
+}
+
+export function primaryMode(modes: Mode[]): Mode {
+  return modes.includes("tram") ? "tram" : modes.includes("trolleybus") ? "trolleybus" : "bus";
+}
+
+/** Zastávky MHD (z GTFS) jako vrstva: tečka v barvě hlavního druhu dopravy + název. */
+export function addStopsLayer(map: MlMap, stops: Stop[], variant: MapVariant, opts: { minzoom?: number; maxzoom?: number; labelMinzoom?: number } = {}) {
+  const P = PALETTES[variant];
+  const data: GeoJSON.FeatureCollection = {
+    type: "FeatureCollection",
+    features: stops.map((s) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+      properties: { name: s.name, mode: primaryMode(s.modes), lines: s.lines.filter((l) => !l.startsWith("N")).slice(0, 8).join(" · ") },
+    })),
+  };
+  const color = ["match", ["get", "mode"], "tram", MODE_COLOR.tram, "trolleybus", MODE_COLOR.trolleybus, MODE_COLOR.bus] as unknown as string;
+  map.addSource("zastavky", { type: "geojson", data });
+  map.addLayer({
+    id: "zastavky",
+    type: "circle",
+    source: "zastavky",
+    minzoom: opts.minzoom ?? 12,
+    maxzoom: opts.maxzoom ?? 24,
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 15, 5, 18, 7.5],
+      "circle-color": color,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 12, 0.8, 16, 2],
+    },
+  });
+  map.addLayer({
+    id: "zastavky-nazvy",
+    type: "symbol",
+    source: "zastavky",
+    minzoom: opts.labelMinzoom ?? 14,
+    maxzoom: opts.maxzoom ?? 24,
+    layout: {
+      "text-field": ["step", ["zoom"], ["get", "name"], 16.5, ["format", ["get", "name"], {}, "\n", {}, ["get", "lines"], { "font-scale": 0.8, "text-font": ["literal", FONT] }]],
+      "text-font": FONT_B,
+      "text-size": ["interpolate", ["linear"], ["zoom"], 14, 10.5, 18, 13],
+      "text-anchor": "top",
+      "text-offset": [0, 0.7],
+      "text-max-width": 10,
+      "text-padding": 2,
+      "text-optional": true,
+    },
+    paint: { "text-color": color, "text-halo-color": P.textHalo, "text-halo-width": 1.6 },
+  });
+}
+
+/** Modrá tečka polohy uživatele. */
+export function addUserDot(map: MlMap, p: { lat: number; lon: number }) {
+  map.addSource("ja", { type: "geojson", data: { type: "Point", coordinates: [p.lon, p.lat] } });
+  map.addLayer({ id: "ja-halo", type: "circle", source: "ja", paint: { "circle-radius": 16, "circle-color": "#1E88E5", "circle-opacity": 0.16 } });
+  map.addLayer({ id: "ja", type: "circle", source: "ja", paint: { "circle-radius": 7, "circle-color": "#1E88E5", "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
+}
+
+/** Štítek (pilulka) nad bodem – HTML prvek pro maplibregl.Marker. */
+export function pillElement(text: string, color: string, arrow = true): HTMLElement {
+  const el = document.createElement("div");
+  el.style.cssText = "display:flex;flex-direction:column;align-items:center;pointer-events:none";
+  const pill = document.createElement("div");
+  pill.textContent = text;
+  pill.style.cssText = `background:${color};color:#fff;font:800 12px/1 system-ui,-apple-system,sans-serif;padding:5px 8px;border-radius:9px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.35)`;
+  el.appendChild(pill);
+  if (arrow) {
+    const a = document.createElement("div");
+    a.style.cssText = `width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid ${color}`;
+    el.appendChild(a);
+  }
+  return el;
+}

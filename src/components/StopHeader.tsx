@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Clock3, Crosshair, Footprints, LocateFixed, MapPin, RotateCcw } from "lucide-react";
+import { Box, ChevronDown, Clock3, Crosshair, Footprints, LocateFixed, MapPin, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { formatDistance } from "@/lib/geo";
 import type { RankedStop } from "@/lib/scoring";
@@ -12,6 +12,8 @@ interface Props {
   selected: RankedStop | null;
   alternatives: RankedStop[];
   isManual: boolean;
+  /** pravděpodobnost, že stojíš přímo u této zastávky (z polohy a její střední chyby) */
+  atStopP?: number | null;
   hasPosition: boolean;
   locationLabel: string;
   locationProblem: boolean;
@@ -21,6 +23,7 @@ interface Props {
   onAuto: () => void;
   onLocationClick: () => void;
   onDepartures: () => void;
+  on3d?: () => void;
 }
 
 const HERO: Record<Mode, string> = {
@@ -31,7 +34,7 @@ const HERO: Record<Mode, string> = {
 const ICON_BG: Record<Mode, string> = { tram: "bg-tram", trolleybus: "bg-trolley", bus: "bg-bus" };
 
 /** Karta s automaticky vybranou zastávkou a rychlým přepnutím na okolní. */
-export function StopHeader({ selected, alternatives, isManual, hasPosition, locationLabel, locationProblem, loading, lineModes, onSelect, onAuto, onLocationClick, onDepartures }: Props) {
+export function StopHeader({ selected, alternatives, isManual, atStopP = null, hasPosition, locationLabel, locationProblem, loading, lineModes, onSelect, onAuto, onLocationClick, onDepartures, on3d }: Props) {
   const [open, setOpen] = useState(false);
   const dayLines = selected ? selected.stop.lines.filter((l) => !l.startsWith("N")) : [];
   const shown = dayLines.slice(0, 10);
@@ -64,14 +67,22 @@ export function StopHeader({ selected, alternatives, isManual, hasPosition, loca
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                  {isManual ? "Vybraná zastávka" : `Tvoje zastávka · ${modeLabel(selected.primaryMode).toLowerCase()}`}
+                  {isManual ? "Vybraná zastávka" : atStopP !== null ? `Stojíš tady · jistota ${Math.round(atStopP * 100)} %` : `Tvoje zastávka · ${modeLabel(selected.primaryMode).toLowerCase()}`}
                 </p>
                 <h1 className="truncate text-2xl font-extrabold leading-tight tracking-tight">{selected.stop.name}</h1>
               </div>
-              <button type="button" onClick={onDepartures} className="flex shrink-0 flex-col items-center gap-0.5 rounded-xl bg-card/80 px-2.5 py-1.5 text-[11px] font-bold text-ink shadow-sm active:scale-95" aria-label="Odjezdová tabule">
-                <Clock3 className="h-4 w-4 text-accent" />
-                Odjezdy
-              </button>
+              <div className="flex shrink-0 gap-1.5">
+                {on3d && (
+                  <button type="button" onClick={on3d} className="flex flex-col items-center gap-0.5 rounded-xl bg-card/80 px-2.5 py-1.5 text-[11px] font-bold text-ink shadow-sm active:scale-95" aria-label="Zastávka ve 3D">
+                    <Box className="h-4 w-4 text-trolley" />
+                    3D
+                  </button>
+                )}
+                <button type="button" onClick={onDepartures} className="flex flex-col items-center gap-0.5 rounded-xl bg-card/80 px-2.5 py-1.5 text-[11px] font-bold text-ink shadow-sm active:scale-95" aria-label="Odjezdová tabule">
+                  <Clock3 className="h-4 w-4 text-accent" />
+                  Odjezdy
+                </button>
+              </div>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {hasPosition && (

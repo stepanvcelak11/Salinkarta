@@ -1,9 +1,9 @@
 /* BrnoGo service worker – offline cache statických souborů a posledních dat */
-const VERSION = "brnogo-v1";
+const VERSION = "brnogo-v2";
 const STATIC_CACHE = `${VERSION}-static`;
 const DATA_CACHE = `${VERSION}-data`;
 const PRECACHE = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon.svg", "/icons/favicon-32.png"];
-const SWR_API = ["/api/stops", "/api/zones", "/api/amenities"];
+const SWR_API = ["/api/stops", "/api/platforms", "/api/zones", "/api/amenities"];
 const MAX_DATA_ENTRIES = 80;
 
 self.addEventListener("install", (event) => {
@@ -88,7 +88,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
+  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/map/")) {
     event.respondWith(cacheFirst(request));
     return;
   }

@@ -1,74 +1,75 @@
 "use client";
 
-import "leaflet/dist/leaflet.css";
-import { useEffect, useRef, useState } from "react";
-import type { Connection, LatLon, Mode } from "@/lib/types";
+import { MODE_COLOR, NIGHT_COLOR, pillElement } from "@/lib/map/runtime";
+import { PALETTES } from "@/lib/map/style";
+import type { Connection, LatLon } from "@/lib/types";
+import { VectorMap } from "./VectorMap";
 
-const COLOR: Record<Mode, string> = { tram: "#D8232A", trolleybus: "#00913F", bus: "#0A6CB7" };
-
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-}
+const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("cs-CZ", { timeZone: "Europe/Prague", hour: "numeric", minute: "2-digit" });
 
 /** Mapa celé trasy: úseky v barvách linek, pěší úseky čárkovaně, nástupiště a cíl. */
 export function RouteMap({ connection, user, target }: { connection: Connection; user: LatLon | null; target?: (LatLon & { name: string }) | null }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
+  const legs = connection.legs.filter((l) => (l.path?.length ?? 0) >= 2);
+  const firstPath = connection.legs[0].path;
+  const lastPath = connection.legs[connection.legs.length - 1].path;
+  const pts: LatLon[] = legs.flatMap((l) => l.path!);
+  if (user && firstPath?.length) pts.push(user);
+  if (target && lastPath?.length) pts.push(target);
+  if (!pts.length) return null;
 
-  useEffect(() => {
-    let disposed = false;
-    let cleanup: (() => void) | null = null;
-    import("leaflet")
-      .then((L) => {
-        if (disposed || !ref.current) return;
-        const map = L.map(ref.current, { zoomControl: false, scrollWheelZoom: false });
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
-        L.control.zoom({ position: "bottomright" }).addTo(map);
-        const pts: [number, number][] = [];
-        const walk = (a: LatLon, b: LatLon) => L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { color: "#6b7280", weight: 3, dashArray: "4 7", opacity: 0.9 }).addTo(map);
-        const pill = (p: LatLon, html: string, color: string) =>
-          L.marker([p.lat, p.lon], {
-            icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div style="transform:translate(-50%,-115%);background:${color};color:#fff;font:800 12px/1 system-ui;padding:5px 7px;border-radius:8px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.35)">${html}</div>` }),
-            keyboard: false,
-          }).addTo(map);
+  return (
+    <VectorMap
+      key={connection.id}
+      className="h-64 rounded-xl"
+      center={pts[0]}
+      zoom={14}
+      bounds={pts}
+      maxBoundsZoom={16}
+      padding={36}
+      user={user}
+      label="Mapa trasy spoje"
+      onReady={({ map, lib, variant }) => {
+        const halo = PALETTES[variant].textHalo;
+        const walks: GeoJSON.Feature[] = [];
+        const rides: GeoJSON.Feature[] = [];
+        const stopsOnRoute: GeoJSON.Feature[] = [];
+        const markers: InstanceType<typeof lib.Marker>[] = [];
+        const pill = (p: LatLon, text: string, color: string) => markers.push(new lib.Marker({ element: pillElement(text, color), anchor: "bottom" }).setLngLat([p.lon, p.lat]).addTo(map));
+        const line = (a: LatLon[], props: Record<string, string>): GeoJSON.Feature => ({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: a.map((p) => [p.lon, p.lat]) } });
 
         connection.legs.forEach((leg, i) => {
           const path = leg.path ?? [];
           if (path.length < 2) return;
-          const color = leg.night ? "#24305E" : COLOR[leg.mode];
-          const line = path.map((p) => [p.lat, p.lon] as [number, number]);
-          pts.push(...line);
-          L.polyline(line, { color: "#fff", weight: 8, opacity: 0.85 }).addTo(map);
-          L.polyline(line, { color, weight: 5 }).addTo(map);
-          path.slice(1, -1).forEach((p) => L.circleMarker([p.lat, p.lon], { radius: 3, color, weight: 2, fillColor: "#fff", fillOpacity: 1 }).addTo(map));
-          const board = leg.fromPlatform ?? path[0];
-          pill(board, `${esc(leg.line)}${leg.fromPlatform?.code ? ` · ${esc(leg.fromPlatform.code)}` : ""} ${new Date(leg.departure).toLocaleTimeString("cs-CZ", { timeZone: "Europe/Prague", hour: "numeric", minute: "2-digit" })}`, color);
+          const color = leg.night ? NIGHT_COLOR : MODE_COLOR[leg.mode];
+          rides.push(line(path, { color }));
+          path.slice(1, -1).forEach((p) => stopsOnRoute.push({ type: "Feature", properties: { color, name: p.name }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }));
+          pill(leg.fromPlatform ?? path[0], `${leg.line}${leg.fromPlatform?.code ? ` · ${leg.fromPlatform.code}` : ""}  ${hhmm(leg.departure)}`, color);
           const prev = connection.legs[i - 1];
-          if (prev?.path?.length) walk(prev.path[prev.path.length - 1], path[0]);
+          if (prev?.path?.length) walks.push(line([prev.path[prev.path.length - 1], path[0]], {}));
         });
-
-        const firstPath = connection.legs[0].path;
-        if (user && firstPath?.length) {
-          L.circleMarker([user.lat, user.lon], { radius: 7, color: "#fff", weight: 3, fillColor: "#1E88E5", fillOpacity: 1 }).addTo(map);
-          walk(user, connection.legs[0].fromPlatform ?? firstPath[0]);
-          pts.push([user.lat, user.lon]);
+        if (user && firstPath?.length) walks.push(line([user, connection.legs[0].fromPlatform ?? firstPath[0]], {}));
+        if (target && lastPath?.length) {
+          walks.push(line([lastPath[lastPath.length - 1], target], {}));
+          pill(target, `🏁 ${target.name}`, "#14171F");
         }
-        const last = connection.legs[connection.legs.length - 1].path;
-        if (target && last?.length) {
-          walk(last[last.length - 1], target);
-          pill(target, `🏁 ${esc(target.name)}`, "#14171F");
-          pts.push([target.lat, target.lon]);
-        }
-        if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [28, 28], maxZoom: 17 });
-        cleanup = () => map.remove();
-      })
-      .catch(() => setFailed(true));
-    return () => {
-      disposed = true;
-      cleanup?.();
-    };
-  }, [connection, user, target]);
 
-  if (failed) return <p className="rounded-xl bg-card-2 p-3 text-sm text-muted">Mapu se nepodařilo načíst.</p>;
-  return <div ref={ref} className="platform-map h-64 w-full overflow-hidden rounded-xl bg-card-2" role="img" aria-label="Mapa trasy spoje" />;
+        map.addSource("pesky", { type: "geojson", data: { type: "FeatureCollection", features: walks } });
+        map.addSource("jizda", { type: "geojson", data: { type: "FeatureCollection", features: rides } });
+        map.addSource("pruj", { type: "geojson", data: { type: "FeatureCollection", features: stopsOnRoute } });
+        map.addLayer({ id: "pesky", type: "line", source: "pesky", layout: { "line-cap": "round" }, paint: { "line-color": "#6b7280", "line-width": 3, "line-dasharray": [1, 2] } }, map.getLayer("ja-halo") ? "ja-halo" : undefined);
+        map.addLayer({ id: "jizda-halo", type: "line", source: "jizda", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": halo, "line-width": 9, "line-opacity": 0.9 } });
+        map.addLayer({ id: "jizda", type: "line", source: "jizda", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": 5 } });
+        map.addLayer({ id: "pruj", type: "circle", source: "pruj", paint: { "circle-radius": 3.5, "circle-color": "#fff", "circle-stroke-color": ["get", "color"], "circle-stroke-width": 2 } });
+        map.addLayer({
+          id: "pruj-nazvy",
+          type: "symbol",
+          source: "pruj",
+          minzoom: 14.5,
+          layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Medium"], "text-size": 10.5, "text-anchor": "left", "text-offset": [0.8, 0], "text-optional": true },
+          paint: { "text-color": ["get", "color"], "text-halo-color": halo, "text-halo-width": 1.5 },
+        });
+        return () => markers.forEach((m) => m.remove());
+      }}
+    />
+  );
 }

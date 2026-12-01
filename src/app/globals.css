@@ -91,12 +91,11 @@ body {
   }
 }
 
-/* Leaflet – tmavý režim mapových dlaždic */
+/* MapLibre – drobnosti v duchu appky */
+.vector-map .maplibregl-ctrl-attrib { font-size: 9px; }
+.vector-map .maplibregl-ctrl-group { border-radius: 12px; overflow: hidden; }
 @media (prefers-color-scheme: dark) {
-  .platform-map .leaflet-tile-pane {
-    filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
-  }
-}
-.platform-map .leaflet-control-attribution {
-  font-size: 9px;
+  .vector-map .maplibregl-ctrl-group, .vector-map .maplibregl-ctrl-attrib { background: #1f2524; }
+  .vector-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+  .vector-map .maplibregl-ctrl-attrib a { color: #cfd6d2; }
 }

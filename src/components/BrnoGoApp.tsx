@@ -8,7 +8,9 @@ import { useNow } from "@/hooks/useNow";
 import { useMyPlaces } from "@/hooks/useMyPlaces";
 import { useSettings } from "@/hooks/useSettings";
 import { decodePlaces } from "@/lib/share";
-import type { Amenity } from "@/lib/types";
+import type { Amenity, LatLon } from "@/lib/types";
+import { stopChances } from "@/lib/gpsAverage";
+import type { PlatformsResponse } from "@/app/api/platforms/route";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { nearestStops, primaryMode, rankStops, type RankedStop } from "@/lib/scoring";
 import type { Destination } from "@/lib/settings";
@@ -28,6 +30,7 @@ import { ConnectionsSheet } from "./sheets/ConnectionsSheet";
 import { DeparturesSheet } from "./sheets/DeparturesSheet";
 import { DisruptionsSheet } from "./sheets/DisruptionsSheet";
 import { SearchSheet } from "./sheets/SearchSheet";
+import { Brno3DSheet } from "./sheets/Brno3DSheet";
 import { TrafficSheet } from "./sheets/TrafficSheet";
 import { LocationSheet } from "./sheets/LocationSheet";
 import { NightSheet } from "./sheets/NightSheet";
@@ -36,7 +39,7 @@ import { RescueSheet } from "./sheets/RescueSheet";
 import { SettingsSheet } from "./sheets/SettingsSheet";
 import { TicketSheet } from "./sheets/TicketSheet";
 
-type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "departures" | "import" | null;
+type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "brno3d" | "departures" | "import" | null;
 
 export function BrnoGoApp() {
   const { settings, loaded, save, update } = useSettings();
@@ -45,6 +48,7 @@ export function BrnoGoApp() {
   const now = useNow(15_000);
   const location = useLocation(settings.locationMode, settings.simulatedPlaceId);
   const stopsApi = useApi<StopsResponse>("/api/stops");
+  const platformsApi = useApi<PlatformsResponse>("/api/platforms");
   const disruptionsApi = useApi<DisruptionsResponse>("/api/disruptions", 5 * 60_000);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [destination, setDestination] = useState<Destination | null>(null);
@@ -104,13 +108,41 @@ export function BrnoGoApp() {
     return r.length > 0 ? r : nearestStops(stops, position, 5, settings.walkSpeedKmh, settings.detour);
   }, [position, stops, settings.radiusM, settings.weights, settings.walkSpeedKmh, settings.detour]);
 
+  /**
+   * U které zastávky právě stojím: Gaussova pravděpodobnost podle vzdálenosti k nástupištím
+   * a střední chyby polohy (zpřesněné průměrováním GPS). V centru, kde je víc zastávek
+   * blízko u sebe, rozhodne až dostatečně přesná poloha.
+   */
+  const atStop = useMemo(() => {
+    if (!hasRealPosition || !location.position || !location.accuracyM || stops.length === 0) return null;
+    const sigma = location.refined ? location.refined.sigmaM : location.accuracyM / 2;
+    const byStop = new Map<string, LatLon[]>();
+    for (const p of platformsApi.data?.platforms ?? []) {
+      const arr = byStop.get(p.stopId) ?? [];
+      arr.push(p);
+      byStop.set(p.stopId, arr);
+    }
+    const near = stops.filter((s) => haversine(s, location.position!) <= 400);
+    const chances = stopChances(
+      near.map((s) => ({ item: s, points: byStop.get(s.id) ?? [s] })),
+      location.position,
+      sigma,
+    );
+    const top = chances[0];
+    return top && top.p >= 0.7 && top.distanceM <= 45 ? { stop: top.item, p: top.p, distanceM: top.distanceM } : null;
+  }, [hasRealPosition, location.position, location.accuracyM, location.refined, stops, platformsApi.data]);
+
   const selected: RankedStop | null = useMemo(() => {
+    if (!manualStop && atStop) {
+      const d = atStop.distanceM;
+      return ranked.find((r) => r.stop.id === atStop.stop.id) ?? { stop: atStop.stop, distanceM: d, effectiveM: d, walkMin: walkMinutes(d, settings.walkSpeedKmh, settings.detour), primaryMode: primaryMode(atStop.stop.modes) };
+    }
     if (manualStop) {
       const d = position ? haversine(position, manualStop) : 0;
       return { stop: manualStop, distanceM: d, effectiveM: d, walkMin: walkMinutes(d, settings.walkSpeedKmh, settings.detour), primaryMode: primaryMode(manualStop.modes) };
     }
     return ranked[0] ?? null;
-  }, [manualStop, position, ranked, settings.walkSpeedKmh, settings.detour]);
+  }, [manualStop, atStop, position, ranked, settings.walkSpeedKmh, settings.detour]);
 
   const alternatives = useMemo(() => {
     if (!selected || !position) return [];
@@ -205,6 +237,7 @@ export function BrnoGoApp() {
           selected={selected}
           alternatives={alternatives}
           isManual={!!manualStop}
+          atStopP={!manualStop && atStop ? atStop.p : null}
           hasPosition={hasRealPosition}
           locationLabel={manualStop && !hasRealPosition ? "Zastávka vybrána ručně" : location.label}
           locationProblem={locationProblem && !manualStop}
@@ -217,6 +250,7 @@ export function BrnoGoApp() {
           }}
           onLocationClick={() => setSheet("location")}
           onDepartures={() => setSheet("departures")}
+          on3d={() => setSheet("brno3d")}
         />
 
         {stopsApi.error && !stopsApi.data && (
@@ -287,6 +321,7 @@ export function BrnoGoApp() {
       <RescueSheet open={sheet === "rescue"} onClose={closeSheet} position={position} stops={stops} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} mine={mine} />
       <TrafficSheet open={sheet === "traffic"} onClose={closeSheet} position={position} now={now} />
       <DeparturesSheet open={sheet === "departures"} onClose={closeSheet} stop={selected?.stop ?? null} now={now} />
+      <Brno3DSheet open={sheet === "brno3d"} onClose={closeSheet} stops={stops} start={selected?.stop ?? null} user={location.position} />
       <SearchSheet
         open={sheet === "search" || sheet === "searchMap"}
         startOnMap={sheet === "searchMap"}

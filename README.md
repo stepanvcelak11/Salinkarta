@@ -11,8 +11,15 @@ ovládání jednou rukou. Tmavý/světlý režim se řídí systémem.
 - **1-Click cíle** (Domů, Práce/Škola, Hlavní nádraží, Nákup) s kontextovým řazením podle denní doby,
   3–4 nejbližší spoje vč. přestupu, linky v barvách DPMB.
 - **Stíhám to?** – „Vyraz do X min“ / „Vyraz hned!“ / „Nestihneš“ podle odhadu času na zastávku (chůze + nastavitelná rezerva na cestu z budovy) a zpoždění.
-- **Mapka nástupiště** – u každého spoje (i nočního) ukáže, ze kterého nástupiště spoj jede, vč. tvé polohy
-  (Leaflet + OpenStreetMap). S GTFS daty přesná poloha a označení stanoviště, v záložním modelu odhad podle směru jízdy.
+- **Vlastní vektorová mapa** – MapLibre + PMTiles (data OpenStreetMap/Protomaps z workeru AR Geodetu), styl „stavba“
+  z AR Geodetu (den/noc podle systému) doladěný pro MHD: tramvajové koleje v barvě šalin, zastávky z GTFS, nástupiště,
+  úřady, kultura, nákupy, parky, WC a pítka. Adresu dat jde změnit proměnnou `NEXT_PUBLIC_MAP_PMTILES_URL`.
+- **Brno ve 3D** – budovy do výšky, terén a vymodelované zastávky (ostrůvek, označník, budka jen tam, kde ji podle
+  OpenStreetMap opravdu mají), natočené podle skutečné silnice/koleje.
+- **Zpřesnění polohy** – když stojíš, GPS měření se průměrují (váhy 1/σ², vyřazení odlehlých nad 2,5σ, střední chyba
+  průměru) a Gaussova pravděpodobnost určí, u které zastávky stojíš („Stojíš tady · jistota 92 %“).
+- **Hledání výběrem na mapě** – cíl (i start) se dá vybrat špendlíkem v mapě.
+- **Mapka nástupiště** – u každého spoje (i nočního) ukáže, ze kterého nástupiště spoj jede, vč. tvé polohy. S GTFS daty přesná poloha a označení stanoviště, v záložním modelu odhad podle směru jízdy.
 - **Poslední rozjezd domů** – noční linky N89–N99 z nejbližší zastávky nebo přes Hlavní nádraží,
   velký odpočet „Vyraz za…“, plus poslední denní spoj.
 - **Mikro-počasí** (Open-Meteo) a **banner mimořádností DPMB** jen pro tvé linky.
