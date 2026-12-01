@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { BRNOID_WEB, brnoIdIntentUrl, daysLeft, detectPlatform, safariUrl, SMS_NUMBER, SMS_TICKETS, smsUrl, type Platform } from "@/lib/links";
 import type { SalinkartaPass } from "@/lib/settings";
 import { BottomSheet } from "../BottomSheet";
+import { CarrierGuide } from "../CarrierGuide";
 
 const ANDROID_PACKAGE = process.env.NEXT_PUBLIC_BRNOID_ANDROID_PACKAGE || "cz.brno.brnoid";
 
@@ -93,6 +94,8 @@ export function TicketSheet({ open, onClose, pass, now, onEditPass }: { open: bo
             <b>Při kontrole nic neotevírej</b> – přilož ke čtečce revizora nosič, na kterém Šalinkartu máš (bankovní kartu, mobil s kartou nebo občanku).
           </span>
         </p>
+
+        <CarrierGuide />
 
         <div>
           <button type="button" onClick={openBrnoId} className="btn-soft min-h-12 w-full">
