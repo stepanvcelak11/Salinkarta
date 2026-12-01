@@ -10,6 +10,9 @@ import type { AmenitiesResponse, Amenity, LatLon, Stop } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
 import { NavButtons } from "../NavButtons";
 import { PlacePicker, type PickedPlace } from "../PlacePicker";
+import dynamic from "next/dynamic";
+
+const MapPicker = dynamic(() => import("../MapPicker").then((m) => m.MapPicker), { ssr: false, loading: () => <div className="h-72 animate-pulse rounded-2xl bg-card-2" /> });
 
 type Tab = "toilet" | "fountain" | "mine";
 
@@ -48,6 +51,8 @@ function PlaceForm({ initial, position, stops, onSave, onCancel, onDelete }: { i
     initial.lat ? { name: "Uložená poloha", lat: initial.lat, lon: initial.lon } : position ? { name: "Moje poloha (tady)", ...position } : null,
   );
 
+  const [mapOpen, setMapOpen] = useState(false);
+
   const submit = () => {
     if (!loc) return setError("Vyber, kde místo je.");
     const err = onSave({ ...p, lat: loc.lat, lon: loc.lon, fee: p.fee?.trim() || null, openingHours: p.openingHours?.trim() || null, note: p.note?.trim() || undefined });
@@ -66,7 +71,24 @@ function PlaceForm({ initial, position, stops, onSave, onCancel, onDelete }: { i
         ))}
       </div>
       <input className="input" placeholder="Název (např. WC v kavárně Spolek)" maxLength={60} value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} />
-      <PlacePicker label="Kde to je" value={loc?.name ?? ""} stops={stops} position={position} onPick={setLoc} />
+      {mapOpen ? (
+        <MapPicker
+          initial={loc}
+          position={position}
+          onCancel={() => setMapOpen(false)}
+          onPick={(c) => {
+            setLoc({ name: "Vybráno na mapě", ...c });
+            setMapOpen(false);
+          }}
+        />
+      ) : (
+        <div className="space-y-1.5">
+          <PlacePicker label="Kde to je" value={loc?.name ?? ""} stops={stops} position={position} onPick={setLoc} />
+          <button type="button" onClick={() => setMapOpen(true)} className="btn-soft min-h-10 w-full text-sm">
+            <MapPin className="h-4 w-4 text-accent" /> {loc ? "Upřesnit na mapě" : "Vybrat na mapě"}
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <input className="input" placeholder="Poplatek (např. zdarma)" maxLength={40} value={p.fee ?? ""} onChange={(e) => setP({ ...p, fee: e.target.value })} />
         <input className="input" placeholder="Otevřeno (např. 8–22)" maxLength={80} value={p.openingHours ?? ""} onChange={(e) => setP({ ...p, openingHours: e.target.value })} />
