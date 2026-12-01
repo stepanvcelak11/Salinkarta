@@ -14,7 +14,7 @@ import type { PlatformsResponse } from "@/app/api/platforms/route";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { nearestStops, primaryMode, rankStops, type RankedStop } from "@/lib/scoring";
 import type { Destination } from "@/lib/settings";
-import { formatClock, pragueMinutes } from "@/lib/time";
+import { pragueMinutes } from "@/lib/time";
 import { isNightTime, orderDestinations, dayPeriod } from "@/lib/timeContext";
 import type { DisruptionsResponse, StopsResponse, Weather } from "@/lib/types";
 import { BottomBar, type ToolSheet } from "./BottomBar";
@@ -198,8 +198,6 @@ export function BrnoGoApp() {
     );
   }
 
-  const hour = Math.floor(minutesOfDay / 60);
-  const greeting = hour < 5 ? "Dobrou noc" : hour < 10 ? "Dobré ráno" : hour < 12 ? "Dobré dopoledne" : hour < 18 ? "Dobré odpoledne" : "Dobrý večer";
 
   return (
     <>
@@ -207,20 +205,16 @@ export function BrnoGoApp() {
     <div className="mx-auto min-h-dvh max-w-xl pb-32">
       <ServiceWorkerRegister />
       <header className="sticky top-0 z-30 border-b border-line/50 bg-bg pt-safe">
-        <div className="flex items-center justify-between gap-3 px-4 pt-3">
-          <div className="min-w-0">
-            <p className="text-lg font-extrabold leading-tight tracking-tight">
-              {greeting} <span aria-hidden>👋</span>
-            </p>
-            <p className="text-xs font-medium capitalize text-muted">{new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", weekday: "long", day: "numeric", month: "long" }).format(now)}</p>
+        {/* jen počasí (bez pozdravu a hodin – čas ukazuje telefon) */}
+        <div className="flex items-center gap-2 px-4 pb-2.5 pt-2.5">
+          {!online && (
+            <span className="flex shrink-0 items-center gap-1 rounded-full bg-warn/15 px-2.5 py-1 text-xs font-bold text-warn">
+              <WifiOff className="h-3.5 w-3.5" /> Offline
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <WeatherBar weather={weatherApi.data} error={weatherApi.error} loading={weatherApi.loading} />
           </div>
-          <span className="flex shrink-0 items-center gap-2 rounded-full bg-card-2 px-2.5 py-1 text-sm font-bold tabular-nums">
-            {!online && <WifiOff className="h-3.5 w-3.5 text-warn" aria-label="Offline" />}
-            {formatClock(now)}
-          </span>
-        </div>
-        <div className="px-4 pb-2.5 pt-1.5">
-          <WeatherBar weather={weatherApi.data} error={weatherApi.error} loading={weatherApi.loading} />
         </div>
       </header>
 

@@ -196,7 +196,8 @@ function buildGraph(lines: TileLine[], profile: Profile, lat0: number, lon0: num
       prev = cur;
     }
   }
-  if (profile === "walk") healCrossings(xy, adj, segs, segLevel);
+  // zacelení křížení: pěší síť vždy, silnice a koleje taky (mosty a tunely se nekříží)
+  healCrossings(xy, adj, segs, segLevel);
   return { xy, adj, segs };
 }
 
@@ -372,6 +373,7 @@ const pairCache = new Map<string, LatLon[] | null>();
 /** Předpočítané úseky linek (scripts/build-lines.ts) – jízdy MHD se pak nemusí počítat. */
 let prebuilt: Promise<Record<string, [number, number][]>> | null = null;
 function prebuiltPairs() {
+  if (process.env.LINES_FRESH) return Promise.resolve({} as Record<string, [number, number][]>);
   prebuilt ??= readFile(path.join(process.cwd(), "data", "line-geometry.json"), "utf8")
     .then((t) => (JSON.parse(t) as { pairs: Record<string, [number, number][]> }).pairs)
     .catch(() => ({}));
@@ -465,6 +467,28 @@ async function attempt(profile: Profile, a: LatLon, b: LatLon, straight: number,
   return [a, ...pts.slice(1, -1), b];
 }
 
+/**
+ * Konce jízdy „na síť“: koncový bod (nástupiště leží pár metrů vedle silnice/koleje) se promítne
+ * na směr prvního/posledního úseku. Zmizí háček k nástupišti, ale čára zůstane celá
+ * (dřív se konce zahazovaly – na rovné ulici po zjednodušení to uřízlo skoro celý úsek).
+ */
+export function snapEnds(path: LatLon[]): LatLon[] {
+  if (path.length < 3) return path;
+  const kx = M * Math.cos((path[0].lat * Math.PI) / 180);
+  const proj = (p: LatLon, a: LatLon, b: LatLon): LatLon => {
+    const ax = a.lon * kx, ay = a.lat * M, bx = b.lon * kx, by = b.lat * M;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    if (l2 < 1) return a;
+    const t = Math.min(1, ((p.lon * kx - ax) * dx + (p.lat * M - ay) * dy) / l2);
+    return { lat: (ay + t * dy) / M, lon: (ax + t * dx) / kx };
+  };
+  const out = path.slice();
+  out[0] = proj(path[0], path[1], path[2]);
+  const n = path.length;
+  out[n - 1] = proj(path[n - 1], path[n - 2], path[n - 3]);
+  return out;
+}
+
 /** Celá trasa přes více bodů (zastávky jízdy, nebo začátek–konec chůze). */
 export async function routeChain(profile: Profile, pts: LatLon[]): Promise<{ path: LatLon[]; matched: number }> {
   const out: LatLon[] = [pts[0]];
@@ -475,13 +499,12 @@ export async function routeChain(profile: Profile, pts: LatLon[]): Promise<{ pat
       matched++;
       // jízda: jen po silnici/kolejích (bez přípojek k bodům nástupišť – jinak „háčky“ u zastávek);
       // chůze naopak začíná a končí přesně v bodě (poloha, nástupiště)
-      if (profile !== "walk" && part.length > 3) out.push(...part.slice(1, -1));
-      else out.push(...part.slice(1));
+      if (profile !== "walk") {
+        const sn = snapEnds(part);
+        if (i === 0) out[0] = sn[0];
+        out.push(...sn.slice(1));
+      } else out.push(...part.slice(1));
     } else out.push(pts[i + 1]);
   });
-  if (profile !== "walk" && out.length > 2 && matched > 0) {
-    // první bod (nástupiště) taky pryč, pokud začátek jde po síti
-    if (parts[0] && parts[0].length > 3) out.shift();
-  }
   return { path: out, matched };
 }

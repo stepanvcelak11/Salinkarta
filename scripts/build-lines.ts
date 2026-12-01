@@ -7,7 +7,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import type { NetworkData } from "../src/lib/network/model";
-import { routePair, type Profile } from "../src/lib/server/geomRouter";
+import { routePair, snapEnds, type Profile } from "../src/lib/server/geomRouter";
 import type { LatLon, Mode } from "../src/lib/types";
 
 const data = JSON.parse(readFileSync("data/network.gtfs.json", "utf8")) as NetworkData;
@@ -82,7 +82,7 @@ function simplify(p: LatLon[], tol: number): LatLon[] {
       if (!mg) merged.set(mk, (mg = { m: s.mode === "tram" ? 0 : s.mode === "trolleybus" ? 1 : 2, lines: new Set(), coords: null }));
       s.lines.forEach((l) => mg!.lines.add(l));
       // do mapy jen část po silnici/kolejích – bez přípojky k bodu nástupiště (jinak „háček“ u zastávky)
-      const onNet = path && path.length > 3 ? path.slice(1, -1) : path;
+      const onNet = path ? snapEnds(path) : null;
       if (onNet && !mg.coords) mg.coords = simplify(onNet, 1.5).map((p) => [r5(p.lon), r5(p.lat)] as [number, number]);
       if (done % 250 === 0) console.log(`${done}/${segs.size} ok ${ok} · ${Math.round((Date.now() - t0) / 1000)} s`);
     }
@@ -99,6 +99,70 @@ function simplify(p: LatLon[], tol: number): LatLon[] {
     if (dx < 0 || (Math.abs(dx) < 1e-9 && dy < 0)) mg.coords.reverse();
     features.push({ type: "Feature", properties: { m: mg.m, l: [...mg.lines].sort((x, y) => x.localeCompare(y, "cs", { numeric: true })).join(" · ") }, geometry: { type: "LineString", coordinates: mg.coords } });
   }
+  // ---- kontrola všech tras všech linek: návaznost úseků a objížďky ---------------------------
+  const geoOf = new Map<string, [number, number][]>(); // mergeKey → souřadnice [lon, lat]
+  for (const [mk, mg] of merged) if (mg.coords && mg.coords.length >= 2) geoOf.set(mk, mg.coords);
+  const dm = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 111320);
+  const lenOf = (c: [number, number][]) => c.slice(1).reduce((t, p, i) => t + dm(c[i], p), 0);
+  const joins = new Map<string, { m: number; lines: Set<string>; a: LatLon; b: LatLon; profile: Profile }>();
+  let gaps = 0, detours = 0, missing = 0;
+  const detourList = new Map<string, string>();
+  for (const pat of data.patterns) {
+    if (pat.night) continue;
+    const profile: Profile = pat.mode === "tram" ? "tram" : "road";
+    const m = pat.mode === "tram" ? 0 : pat.mode === "trolleybus" ? 1 : 2;
+    const at = (i: number): [number, number] => {
+      const pl = pat.platforms[i] >= 0 ? data.platforms[pat.platforms[i]] : null;
+      const p = pl && !pl.approximate ? pl : data.stops[pat.stops[i]];
+      return [p.lon, p.lat];
+    };
+    let prevEnd: [number, number] | null = null;
+    for (let i = 1; i < pat.stops.length; i++) {
+      const sa = pat.stops[i - 1], sb = pat.stops[i];
+      const mk = `${pat.mode}|${Math.min(sa, sb)}|${Math.max(sa, sb)}`;
+      const c0 = geoOf.get(mk);
+      if (!c0) {
+        missing++;
+        prevEnd = null;
+        continue;
+      }
+      // směr pro tento vzor: začátek blíž k nástupišti, odkud se jede
+      const A = at(i - 1), B = at(i);
+      const c = dm(c0[0], A) + dm(c0[c0.length - 1], B) <= dm(c0[c0.length - 1], A) + dm(c0[0], B) ? c0 : [...c0].reverse();
+      if (prevEnd && dm(prevEnd, c[0]) > 6) {
+        gaps++;
+        const jk = `${pat.mode}|${prevEnd.join()}|${c[0].join()}`;
+        const rk = `${pat.mode}|${c[0].join()}|${prevEnd.join()}`;
+        const j = joins.get(jk) ?? joins.get(rk);
+        if (j) j.lines.add(pat.line);
+        else joins.set(jk, { m, lines: new Set([pat.line]), a: { lon: prevEnd[0], lat: prevEnd[1] }, b: { lon: c[0][0], lat: c[0][1] }, profile });
+      }
+      const straight = dm(A, B);
+      const len = lenOf(c);
+      if (straight > 150 && len > straight * 2.2 + 150) {
+        detours++;
+        const dk = `${pat.mode}|${Math.min(sa, sb)}|${Math.max(sa, sb)}`;
+        const prev = detourList.get(dk);
+        detourList.set(dk, `${prev ? prev.split(":")[0] + "," + pat.line : pat.line}: ${data.stops[sa].name} ↔ ${data.stops[sb].name} (${Math.round(len)} m, vzdušně ~${Math.round(straight)} m)`);
+      }
+      prevEnd = c[c.length - 1];
+    }
+  }
+  // spojky mezi navazujícími úseky (zastávka na rohu: přijede jednou ulicí, odjede druhou)
+  let joinOk = 0;
+  for (const j of joins.values()) {
+    let path: LatLon[] | null = null;
+    try { path = await routePair(j.profile, j.a, j.b, { maxM: 400, maxTiles: 16 }); } catch { path = null; }
+    const pts = path && path.length >= 2 ? path : [j.a, j.b];
+    const c = pts.map((p) => [r5(p.lon), r5(p.lat)] as [number, number]);
+    if (dm(c[0], c[c.length - 1]) > 400) continue;
+    if (path) joinOk++;
+    features.push({ type: "Feature", properties: { m: j.m, l: [...j.lines].sort((x, y) => x.localeCompare(y, "cs", { numeric: true })).join(" · ") }, geometry: { type: "LineString", coordinates: c } });
+  }
+  console.log(`kontrola: ${gaps} míst bez návaznosti → ${joins.size} spojek (${joinOk} po síti), ${missing} chybějících úseků, ${detours} podezřelých objížděk`);
+  console.log(`různých podezřelých úseků: ${detourList.size}`);
+  [...detourList.values()].forEach((d) => console.log("  objížďka?", d));
+
   writeFileSync("data/line-geometry.json", JSON.stringify({ generatedAt: new Date().toISOString(), pairs }));
   writeFileSync("public/map/linky.json", JSON.stringify({ type: "FeatureCollection", features }));
   console.log(`hotovo: ${ok}/${segs.size} úseků po síti, ${Math.round((Date.now() - t0) / 1000)} s`);

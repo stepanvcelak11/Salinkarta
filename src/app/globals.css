@@ -102,7 +102,7 @@ body {
 
 /* Úvodní obrazovka – projíždějící vůz MHD */
 @keyframes splash-drive {
-  0% { left: -300px; }
+  0% { left: -390px; }
   100% { left: 100%; }
 }
 @keyframes splash-bounce {
@@ -113,7 +113,7 @@ body {
 @keyframes splash-spark { 0%, 70%, 100% { opacity: 0; } 78% { opacity: 1; } 86% { opacity: 0.2; } 92% { opacity: 1; } }
 @keyframes splash-puff { 0% { opacity: 0.9; transform: translateX(0) scale(0.6); } 100% { opacity: 0; transform: translateX(-14px) scale(1.3); } }
 @keyframes splash-dashes { to { background-position: -40px 0; } }
-.splash-drive { left: -300px; animation: splash-drive 1.7s cubic-bezier(0.25, 0.1, 0.55, 0.95) infinite; }
+.splash-drive { left: -390px; animation: splash-drive 1.7s cubic-bezier(0.25, 0.1, 0.55, 0.95) infinite; }
 .splash-bounce { animation: splash-bounce 0.35s ease-in-out infinite; }
 .splash-wheel { transform-box: fill-box; transform-origin: center; animation: splash-wheel 0.45s linear infinite; }
 .splash-spark { animation: splash-spark 1.1s linear infinite; }
