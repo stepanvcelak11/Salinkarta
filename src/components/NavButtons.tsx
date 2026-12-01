@@ -8,10 +8,10 @@ export function NavButtons({ to, from, mode }: { to: LatLon; from?: LatLon | nul
   const google = googleMapsUrl(to, mode === "walk" ? "walking" : "driving");
   return (
     <div className="flex gap-2">
-      <a href={mapy} target="_blank" rel="noopener noreferrer" className="btn-primary min-h-10 flex-1 text-sm">
+      <a href={mapy} target="_blank" rel="noopener noreferrer" className="btn-primary min-h-9 flex-1 text-[13px]">
         <Navigation className="h-4 w-4" /> Navigovat
       </a>
-      <a href={google} target="_blank" rel="noopener noreferrer" className="btn-soft min-h-10 px-3 text-sm" aria-label="Otevřít v Google Maps">
+      <a href={google} target="_blank" rel="noopener noreferrer" className="btn-soft min-h-9 px-3 text-[13px]" aria-label="Otevřít v Google Maps">
         Google
       </a>
     </div>

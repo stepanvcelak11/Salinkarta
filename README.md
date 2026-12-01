@@ -10,13 +10,13 @@ ovládání jednou rukou. Tmavý/světlý režim se řídí systémem.
   Tlačítko **Okolí** přepne na 4 další zastávky.
 - **1-Click cíle** (Domů, Práce/Škola, Hlavní nádraží, Nákup) s kontextovým řazením podle denní doby,
   3–4 nejbližší spoje vč. přestupu, linky v barvách DPMB.
-- **Stíhám to?** – zelená / oranžová / přeškrtnuté „Nestíháš“ podle času chůze a zpoždění.
+- **Stíhám to?** – „Vyraz do X min“ / „Vyraz hned!“ / „Nestihneš“ podle odhadu času na zastávku (chůze + nastavitelná rezerva na cestu z budovy) a zpoždění.
 - **Mapka nástupiště** – u každého spoje (i nočního) ukáže, ze kterého nástupiště spoj jede, vč. tvé polohy
   (Leaflet + OpenStreetMap). S GTFS daty přesná poloha a označení stanoviště, v záložním modelu odhad podle směru jízdy.
 - **Poslední rozjezd domů** – noční linky N89–N99 z nejbližší zastávky nebo přes Hlavní nádraží,
   velký odpočet „Vyraz za…“, plus poslední denní spoj.
 - **Mikro-počasí** (Open-Meteo) a **banner mimořádností DPMB** jen pro tvé linky.
-- **Brno do kapsy**: parkování & rezidentní zóny A/B/C, parkovací domy a P+R s volnými místy,
+- **Brno do kapsy**: parkování & rezidentní zóny A/B/C, parkovací domy a P+R s volnými místy, vlastní místa (WC, pítka…) uložená v telefonu, Moje Šalinkarta offline,
   nejbližší WC a pítka s navigací, Šalinkarta (Brno iD) a SMS jízdenky (90206).
 - **Offline** – service worker kešuje aplikaci, zastávky i naposledy stažené spoje.
 

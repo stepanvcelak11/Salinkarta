@@ -43,12 +43,14 @@ describe("vážená priorita zastávek", () => {
 describe("Stíhám to?", () => {
   const now = 1_000_000_000_000;
   it("zelená při rezervě ≥ 2 min", () => {
-    expect(catchVerdict(now + 10 * 60_000, null, 5, now).status).toBe("relaxed");
+    const v = catchVerdict(now + 10 * 60_000, null, 5, now);
+    expect(v.status).toBe("relaxed");
+    expect(v.label).toBe("Vyraz do 5 min");
   });
   it("oranžová při rezervě 0–2 min", () => {
     const v = catchVerdict(now + 6 * 60_000, null, 5, now);
     expect(v.status).toBe("hurry");
-    expect(v.label).toContain("Přidej do kroku");
+    expect(v.label).toBe("Vyraz hned!");
   });
   it("zpoždění pomůže stihnout", () => {
     expect(catchVerdict(now + 4 * 60_000, 2, 5, now).status).toBe("hurry");

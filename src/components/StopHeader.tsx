@@ -6,7 +6,7 @@ import { formatDistance } from "@/lib/geo";
 import type { RankedStop } from "@/lib/scoring";
 import type { Mode } from "@/lib/types";
 import { LineBadge } from "./LineBadge";
-import { ModeIcons, modeLabel } from "./ModeIcon";
+import { ModeIcon, ModeIcons, modeLabel } from "./ModeIcon";
 
 interface Props {
   selected: RankedStop | null;
@@ -16,109 +16,125 @@ interface Props {
   locationLabel: string;
   locationProblem: boolean;
   loading: boolean;
+  lineModes: Record<string, Mode>;
   onSelect: (stopId: string) => void;
   onAuto: () => void;
   onLocationClick: () => void;
-  lineModes: Record<string, Mode>;
 }
 
-/** Dominantní hlavička s automaticky vybranou zastávkou a rychlým přepnutím na okolní. */
-export function StopHeader({ lineModes, selected, alternatives, isManual, hasPosition, locationLabel, locationProblem, loading, onSelect, onAuto, onLocationClick }: Props) {
+const HERO: Record<Mode, string> = {
+  tram: "from-tram/15 to-transparent",
+  trolleybus: "from-trolley/15 to-transparent",
+  bus: "from-bus/15 to-transparent",
+};
+const ICON_BG: Record<Mode, string> = { tram: "bg-tram", trolleybus: "bg-trolley", bus: "bg-bus" };
+
+/** Karta s automaticky vybranou zastávkou a rychlým přepnutím na okolní. */
+export function StopHeader({ selected, alternatives, isManual, hasPosition, locationLabel, locationProblem, loading, lineModes, onSelect, onAuto, onLocationClick }: Props) {
   const [open, setOpen] = useState(false);
+  const dayLines = selected ? selected.stop.lines.filter((l) => !l.startsWith("N")) : [];
+  const shown = dayLines.slice(0, 10);
 
   return (
-    <section className="card p-4" aria-label="Výchozí zastávka">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onLocationClick}
-          className={`chip ${locationProblem ? "bg-accent/15 text-accent" : "bg-card-2 text-muted"}`}
-          aria-label="Změnit polohu"
-        >
-          {locationProblem ? <MapPin className="h-3.5 w-3.5" /> : <LocateFixed className="h-3.5 w-3.5" />}
-          {locationLabel}
-        </button>
-        {isManual && (
-          <button type="button" onClick={onAuto} className="chip bg-card-2 text-muted" aria-label="Vrátit automatický výběr zastávky">
-            <RotateCcw className="h-3.5 w-3.5" /> Auto
-          </button>
-        )}
-      </div>
-
-      {selected ? (
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <ModeIcons modes={selected.stop.modes} className="h-6 w-6" />
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted">
-                {isManual ? "Vybraná zastávka" : `Nejlepší zastávka · ${modeLabel(selected.primaryMode).toLowerCase()}`}
-              </span>
-            </div>
-            <h1 className="mt-1 break-words text-[1.75rem] font-extrabold leading-tight">{selected.stop.name}</h1>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
-              {hasPosition && (
-                <span className="flex items-center gap-1 font-semibold text-ink">
-                  <Footprints className="h-4 w-4" />
-                  {formatDistance(selected.distanceM)} · {Math.max(1, Math.ceil(selected.walkMin))} min chůze
-                </span>
-              )}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1">
-              {selected.stop.lines.slice(0, 14).map((l) => (
-                <LineBadge key={l} line={l} mode={lineModes[l] ?? "bus"} night={l.startsWith("N")} size="sm" />
-              ))}
-            </div>
-          </div>
+    <section className={`card overflow-hidden bg-gradient-to-br ${selected ? HERO[selected.primaryMode] : ""}`} aria-label="Výchozí zastávka">
+      <div className="p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setOpen((o) => !o)}
-            className="btn-soft h-12 shrink-0 flex-col gap-0 px-3 text-xs"
-            aria-expanded={open}
-            aria-controls="nearby-stops"
+            onClick={onLocationClick}
+            className={`chip ${locationProblem ? "bg-accent/15 text-accent" : "bg-card-2/80 text-muted"}`}
+            aria-label="Změnit polohu"
           >
-            <ChevronDown className={`h-5 w-5 transition-transform ${open ? "rotate-180" : ""}`} />
-            Okolí
+            {locationProblem ? <MapPin className="h-3.5 w-3.5" /> : <LocateFixed className="h-3.5 w-3.5" />}
+            {locationLabel}
           </button>
-        </div>
-      ) : (
-        <div className="py-2">
-          <p className="text-lg font-bold">{loading ? "Hledám nejbližší zastávku…" : "Zastávka zatím není vybraná"}</p>
-          {!loading && (
-            <button type="button" onClick={onLocationClick} className="btn-primary mt-3 w-full">
-              <Crosshair className="h-5 w-5" /> Vybrat zastávku nebo polohu
+          {isManual && (
+            <button type="button" onClick={onAuto} className="chip bg-card-2/80 text-muted" aria-label="Vrátit automatický výběr zastávky">
+              <RotateCcw className="h-3.5 w-3.5" /> Automaticky
             </button>
           )}
         </div>
-      )}
 
-      {open && selected && (
-        <ul id="nearby-stops" className="mt-3 animate-fade-in divide-y divide-line overflow-hidden rounded-xl border border-line">
-          {alternatives.length === 0 && <li className="p-3 text-sm text-muted">V okolí nejsou další zastávky.</li>}
-          {alternatives.map((r) => (
-            <li key={r.stop.id}>
-              <button
-                type="button"
-                className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left active:bg-card-2"
-                onClick={() => {
-                  onSelect(r.stop.id);
-                  setOpen(false);
-                }}
-              >
-                <ModeIcons modes={r.stop.modes} className="h-5 w-5" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{r.stop.name}</span>
-                  <span className="block truncate text-xs text-muted">linky {r.stop.lines.filter((l) => !l.startsWith("N")).slice(0, 8).join(", ")}</span>
+        {selected ? (
+          <>
+            <div className="flex items-center gap-3">
+              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm ${ICON_BG[selected.primaryMode]}`}>
+                <ModeIcon mode={selected.primaryMode} className="h-[22px] w-[22px]" colored={false} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                  {isManual ? "Vybraná zastávka" : `Tvoje zastávka · ${modeLabel(selected.primaryMode).toLowerCase()}`}
+                </p>
+                <h1 className="truncate text-2xl font-extrabold leading-tight tracking-tight">{selected.stop.name}</h1>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {hasPosition && (
+                <span className="chip bg-ink text-bg">
+                  <Footprints className="h-3.5 w-3.5" />
+                  {Math.max(1, Math.ceil(selected.walkMin))} min · {formatDistance(selected.distanceM)}
                 </span>
-                {hasPosition && (
-                  <span className="text-right text-sm tabular-nums text-muted">
-                    {formatDistance(r.distanceM)}
-                    <span className="block text-xs">{Math.max(1, Math.ceil(r.walkMin))} min</span>
-                  </span>
-                )}
+              )}
+              <ModeIcons modes={selected.stop.modes} className="h-4 w-4" />
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1">
+              {shown.map((l) => (
+                <LineBadge key={l} line={l} mode={lineModes[l] ?? "bus"} size="xs" />
+              ))}
+              {dayLines.length > shown.length && <span className="chip bg-card-2 px-1.5 py-0.5 text-[11px] text-muted">+{dayLines.length - shown.length}</span>}
+            </div>
+          </>
+        ) : (
+          <div className="py-1">
+            <p className="text-lg font-bold">{loading ? "Hledám nejbližší zastávku…" : "Zastávka zatím není vybraná"}</p>
+            {!loading && (
+              <button type="button" onClick={onLocationClick} className="btn-primary mt-3 w-full">
+                <Crosshair className="h-5 w-5" /> Vybrat zastávku nebo polohu
               </button>
-            </li>
-          ))}
-        </ul>
+            )}
+          </div>
+        )}
+      </div>
+
+      {selected && (
+        <>
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            className="flex w-full items-center justify-between border-t border-line/70 px-4 py-2.5 text-sm font-semibold text-muted active:bg-card-2"
+            aria-expanded={open}
+            aria-controls="nearby-stops"
+          >
+            <span>{open ? "Skrýt okolní zastávky" : `Další zastávky v okolí (${alternatives.length})`}</span>
+            <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+          </button>
+          {open && (
+            <ul id="nearby-stops" className="animate-fade-in divide-y divide-line/70 border-t border-line/70">
+              {alternatives.length === 0 && <li className="px-4 py-3 text-sm text-muted">V okolí nejsou další zastávky.</li>}
+              {alternatives.map((r) => (
+                <li key={r.stop.id}>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left active:bg-card-2"
+                    onClick={() => {
+                      onSelect(r.stop.id);
+                      setOpen(false);
+                    }}
+                  >
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white ${ICON_BG[r.primaryMode]}`}>
+                      <ModeIcon mode={r.primaryMode} className="h-4 w-4" colored={false} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold">{r.stop.name}</span>
+                      <span className="block truncate text-xs text-muted">{r.stop.lines.filter((l) => !l.startsWith("N")).slice(0, 8).join(" · ")}</span>
+                    </span>
+                    {hasPosition && <span className="shrink-0 text-xs font-semibold tabular-nums text-muted">{Math.max(1, Math.ceil(r.walkMin))} min</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </section>
   );

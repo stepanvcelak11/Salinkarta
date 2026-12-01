@@ -1,56 +1,208 @@
 "use client";
 
-import { Accessibility, Clock, Coins, Droplets, Info, Toilet } from "lucide-react";
+import { Accessibility, Clock, Coins, Droplets, Info, MapPin, Pencil, Plus, Star, Toilet, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useApi } from "@/hooks/useApi";
+import { useMyPlaces } from "@/hooks/useMyPlaces";
 import { formatDistance, haversine, walkMinutes } from "@/lib/geo";
-import type { AmenitiesResponse, Amenity, LatLon } from "@/lib/types";
+import type { AmenitiesResponse, Amenity, LatLon, Stop } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
 import { NavButtons } from "../NavButtons";
 
-/** Záchrana: 5 nejbližších veřejných WC a pítek s pěší navigací. */
-export function RescueSheet({ open, onClose, position, walkSpeedKmh, detour }: { open: boolean; onClose: () => void; position: LatLon | null; walkSpeedKmh: number; detour: number }) {
-  const [tab, setTab] = useState<Amenity["kind"]>("toilet");
-  const { data, error, loading } = useApi<AmenitiesResponse>(open ? "/api/amenities" : null);
+type Tab = "toilet" | "fountain" | "mine";
 
-  const items = useMemo(() => {
-    const list = (data?.items ?? []).filter((i) => i.kind === tab);
-    return list
-      .map((i) => ({ ...i, distance: position ? haversine(position, i) : null }))
-      .sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))
-      .slice(0, 5);
-  }, [data, tab, position]);
+const KIND_LABEL: Record<Amenity["kind"], string> = { toilet: "WC", fountain: "Pítko", other: "Jiné místo" };
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  position: LatLon | null;
+  stops: Stop[];
+  walkSpeedKmh: number;
+  detour: number;
+}
+
+function emptyPlace(kind: Amenity["kind"], position: LatLon | null): Amenity {
+  return {
+    id: `my-${Date.now().toString(36)}`,
+    kind,
+    name: "",
+    lat: position?.lat ?? 0,
+    lon: position?.lon ?? 0,
+    accessible: null,
+    fee: null,
+    openingHours: null,
+    note: "",
+    custom: true,
+  };
+}
+
+/** Formulář pro přidání / úpravu vlastního místa. */
+function PlaceForm({ initial, position, stops, onSave, onCancel, onDelete }: { initial: Amenity; position: LatLon | null; stops: Stop[]; onSave: (p: Amenity) => string | null; onCancel: () => void; onDelete?: () => void }) {
+  const [p, setP] = useState<Amenity>(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [where, setWhere] = useState<string>(initial.lat ? "keep" : position ? "here" : "");
+  const sortedStops = useMemo(() => [...stops].sort((a, b) => a.name.localeCompare(b.name, "cs")), [stops]);
+
+  const submit = () => {
+    let loc: LatLon | null = null;
+    if (where === "keep") loc = { lat: p.lat, lon: p.lon };
+    else if (where === "here" && position) loc = position;
+    else if (where.startsWith("stop:")) {
+      const s = stops.find((x) => x.id === where.slice(5));
+      if (s) loc = { lat: s.lat, lon: s.lon };
+    }
+    if (!loc) return setError("Vyber, kde místo je.");
+    const err = onSave({ ...p, ...loc, fee: p.fee?.trim() || null, openingHours: p.openingHours?.trim() || null, note: p.note?.trim() || undefined });
+    if (err) setError(err);
+  };
 
   return (
-    <BottomSheet open={open} onClose={onClose} tall title="Záchrana" subtitle={position ? "Seřazeno podle vzdálenosti od tebe" : "Bez polohy – seznam není seřazený"}>
-      <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-card-2 p-1" role="tablist">
-        {(["toilet", "fountain"] as const).map((k) => (
-          <button
-            key={k}
-            role="tab"
-            aria-selected={tab === k}
-            type="button"
-            onClick={() => setTab(k)}
-            className={`btn min-h-11 ${tab === k ? "bg-card text-ink shadow-card" : "text-muted"}`}
-          >
-            {k === "toilet" ? <Toilet className="h-5 w-5" /> : <Droplets className="h-5 w-5" />}
-            {k === "toilet" ? "Veřejné WC" : "Pítka"}
+    <div className="card space-y-3 p-4">
+      <h3 className="font-bold">{initial.name ? "Upravit místo" : "Nové místo"}</h3>
+      {error && <p className="rounded-xl bg-accent/10 p-2 text-sm font-semibold text-accent">{error}</p>}
+      <div className="grid grid-cols-3 gap-1 rounded-xl bg-card-2 p-1">
+        {(["toilet", "fountain", "other"] as const).map((k) => (
+          <button key={k} type="button" onClick={() => setP({ ...p, kind: k })} className={`btn min-h-9 text-sm ${p.kind === k ? "bg-card shadow-card" : "text-muted"}`}>
+            {KIND_LABEL[k]}
           </button>
         ))}
       </div>
+      <input className="input" placeholder="Název (např. WC v kavárně Spolek)" maxLength={60} value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} />
+      <label className="block">
+        <span className="label">Kde to je</span>
+        <select className="input" value={where} onChange={(e) => setWhere(e.target.value)}>
+          <option value="" disabled>
+            Vyber polohu…
+          </option>
+          {initial.lat !== 0 && <option value="keep">Ponechat současnou polohu</option>}
+          {position && <option value="here">📍 Tady, kde právě stojím</option>}
+          <optgroup label="U zastávky">
+            {sortedStops.map((s) => (
+              <option key={s.id} value={`stop:${s.id}`}>
+                {s.name}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <input className="input" placeholder="Poplatek (např. zdarma)" maxLength={40} value={p.fee ?? ""} onChange={(e) => setP({ ...p, fee: e.target.value })} />
+        <input className="input" placeholder="Otevřeno (např. 8–22)" maxLength={80} value={p.openingHours ?? ""} onChange={(e) => setP({ ...p, openingHours: e.target.value })} />
+      </div>
+      <input className="input" placeholder="Poznámka (např. heslo je na účtence)" maxLength={200} value={p.note ?? ""} onChange={(e) => setP({ ...p, note: e.target.value })} />
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--accent))]" checked={p.accessible === true} onChange={(e) => setP({ ...p, accessible: e.target.checked ? true : null })} />
+        Bezbariérové
+      </label>
+      <div className="flex gap-2">
+        {onDelete && (
+          <button type="button" className="btn-soft min-h-11 px-3 text-accent" onClick={onDelete} aria-label="Smazat místo">
+            <Trash2 className="h-4 w-4" />
+          </button>
+        )}
+        <button type="button" className="btn-soft min-h-11 flex-1" onClick={onCancel}>
+          Zrušit
+        </button>
+        <button type="button" className="btn-primary flex-1" onClick={submit}>
+          Uložit
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Záchrana: nejbližší veřejná WC a pítka + vlastní místa uživatele. */
+export function RescueSheet({ open, onClose, position, stops, walkSpeedKmh, detour }: Props) {
+  const [tab, setTab] = useState<Tab>("toilet");
+  const [editing, setEditing] = useState<Amenity | null>(null);
+  const { data, error, loading } = useApi<AmenitiesResponse>(open ? "/api/amenities" : null);
+  const mine = useMyPlaces();
+
+  const items = useMemo(() => {
+    const all = [...mine.places, ...(data?.items ?? [])];
+    const list = tab === "mine" ? mine.places : all.filter((i) => i.kind === tab);
+    const withDist = list.map((i) => ({ ...i, distance: position ? haversine(position, i) : null })).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
+    return tab === "mine" ? withDist : withDist.slice(0, 5);
+  }, [data, tab, position, mine.places]);
+
+  const tabs: { id: Tab; label: string; Icon: typeof Toilet }[] = [
+    { id: "toilet", label: "WC", Icon: Toilet },
+    { id: "fountain", label: "Pítka", Icon: Droplets },
+    { id: "mine", label: `Moje (${mine.places.length})`, Icon: Star },
+  ];
+
+  return (
+    <BottomSheet
+      open={open}
+      onClose={() => {
+        setEditing(null);
+        onClose();
+      }}
+      tall
+      title="WC & pítka"
+      subtitle={position ? "Nejbližší místa podle tvé polohy" : "Bez polohy – seznam není seřazený"}
+    >
+      <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-card-2 p-1" role="tablist">
+        {tabs.map(({ id, label, Icon }) => (
+          <button key={id} role="tab" aria-selected={tab === id} type="button" onClick={() => setTab(id)} className={`btn min-h-10 gap-1.5 px-2 text-sm ${tab === id ? "bg-card text-ink shadow-card" : "text-muted"}`}>
+            <Icon className="h-4 w-4" />
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="space-y-3">
-        {loading && !data && <div className="h-24 animate-pulse rounded-2xl bg-card-2" />}
-        {error && !data && <p className="card p-4 text-sm text-muted">{error}</p>}
+        {editing ? (
+          <PlaceForm
+            key={editing.id}
+            initial={editing}
+            position={position}
+            stops={stops}
+            onCancel={() => setEditing(null)}
+            onSave={(p) => {
+              const err = mine.upsert(p);
+              if (!err) setEditing(null);
+              return err;
+            }}
+            onDelete={mine.places.some((x) => x.id === editing.id) ? () => (mine.remove(editing.id), setEditing(null)) : undefined}
+          />
+        ) : (
+          <button type="button" onClick={() => setEditing(emptyPlace(tab === "fountain" ? "fountain" : tab === "mine" ? "other" : "toilet", position))} className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-line py-3 text-sm font-semibold text-muted active:bg-card-2">
+            <Plus className="h-4 w-4" /> Přidat vlastní místo
+          </button>
+        )}
+
+        {loading && !data && tab !== "mine" && <div className="h-24 animate-pulse rounded-2xl bg-card-2" />}
+        {error && !data && tab !== "mine" && <p className="card p-4 text-sm text-muted">{error}</p>}
+        {tab === "mine" && items.length === 0 && !editing && (
+          <p className="card p-4 text-sm text-muted">Zatím tu nic nemáš. Přidej si oblíbené WC, pítka nebo jiná užitečná místa – uloží se jen v tvém telefonu.</p>
+        )}
+
         {items.map((i) => (
-          <article key={i.id} className="card p-4">
+          <article key={i.id} className={`card p-3.5 ${i.custom ? "ring-1 ring-amber-500/40" : ""}`}>
             <div className="flex items-start justify-between gap-3">
-              <p className="font-bold leading-tight">{i.name}</p>
-              {i.distance !== null && (
-                <p className="shrink-0 text-right text-sm font-semibold tabular-nums">
-                  {formatDistance(i.distance)}
-                  <span className="block text-xs font-normal text-muted">{Math.max(1, Math.ceil(walkMinutes(i.distance, walkSpeedKmh, detour)))} min pěšky</span>
-                </p>
-              )}
+              <div className="min-w-0">
+                <p className="font-bold leading-tight">{i.name}</p>
+                {i.custom && (
+                  <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-amber-500">
+                    <Star className="h-3 w-3" /> moje · {KIND_LABEL[i.kind]}
+                  </span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-start gap-2">
+                {i.distance !== null && (
+                  <p className="text-right text-sm font-semibold tabular-nums">
+                    {formatDistance(i.distance)}
+                    <span className="block text-xs font-normal text-muted">{Math.max(1, Math.ceil(walkMinutes(i.distance, walkSpeedKmh, detour)))} min pěšky</span>
+                  </p>
+                )}
+                {i.custom && (
+                  <button type="button" onClick={() => setEditing(i)} className="rounded-full bg-card-2 p-2 text-muted" aria-label="Upravit místo">
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {i.accessible !== null && (
@@ -69,15 +221,22 @@ export function RescueSheet({ open, onClose, position, walkSpeedKmh, detour }: {
                 </span>
               )}
             </div>
+            {i.note && <p className="mt-2 line-clamp-2 text-xs text-muted">{i.note}</p>}
             <div className="mt-3">
               <NavButtons to={i} from={position} mode="walk" />
             </div>
           </article>
         ))}
-        {data && items.length === 0 && <p className="card p-4 text-sm text-muted">Nic jsem nenašel.</p>}
-        {data && data.source !== "data.brno" && (
+
+        {data && tab !== "mine" && data.source !== "data.brno" && (
           <p className="flex items-start gap-1.5 px-1 text-xs text-muted">
-            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Část údajů pochází ze záložního seznamu – otevírací doba a poplatky se mohou lišit.
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            {tab === "toilet" ? "Otevřená data o veřejných WC v Brně nejsou – seznam je orientační. Svoje ověřená místa si přidej výše." : "Část údajů je ze záložního seznamu."}
+          </p>
+        )}
+        {!position && (
+          <p className="flex items-center gap-1.5 px-1 text-xs text-muted">
+            <MapPin className="h-3.5 w-3.5" /> Zapni polohu, ať vidíš nejbližší místa.
           </p>
         )}
       </div>

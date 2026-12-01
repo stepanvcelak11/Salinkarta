@@ -33,26 +33,25 @@ const fmt = (n: number, d = 0) => n.toFixed(d).replace(".", ",");
 export function WeatherBar({ weather, error, loading }: { weather: Weather | null; error: string | null; loading: boolean }) {
   if (!weather) {
     return (
-      <div className="flex h-9 items-center gap-2 text-sm text-muted" aria-live="polite">
-        <Cloud className="h-4 w-4" />
+      <div className="flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
+        <Cloud className="h-3.5 w-3.5" />
         {loading ? "Načítám počasí…" : error ? "Počasí nedostupné" : "Počasí po zjištění polohy"}
       </div>
     );
   }
   const rainy = weather.precipitationMm >= 0.1 || (weather.precipitationProbability ?? 0) >= 50;
   return (
-    <div className="flex h-9 items-center gap-3 overflow-x-auto whitespace-nowrap text-sm" aria-label={`Počasí: ${describeWeather(weather.weatherCode)}`}>
-      <span className="flex items-center gap-1.5 font-semibold">
-        <WeatherIcon code={weather.weatherCode} isDay={weather.isDay} className="h-5 w-5" />
+    <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap text-xs font-semibold" aria-label={`Počasí: ${describeWeather(weather.weatherCode)}`}>
+      <span className="chip bg-card-2 text-ink">
+        <WeatherIcon code={weather.weatherCode} isDay={weather.isDay} className="h-3.5 w-3.5" />
         {fmt(weather.temperatureC)} °C
       </span>
-      <span className={`flex items-center gap-1 ${rainy ? "font-semibold text-bus" : "text-muted"}`} title="Srážky v nejbližší hodině">
-        <Umbrella className="h-4 w-4" />
-        {fmt(weather.precipitationMm, 1)} mm
-        {weather.precipitationProbability !== null && <span className="text-muted"> · {Math.round(weather.precipitationProbability)} %</span>}
+      <span className={`chip ${rainy ? "bg-bus/15 text-bus" : "bg-card-2 text-muted"}`} title="Srážky v nejbližší hodině">
+        <Umbrella className="h-3.5 w-3.5" />
+        {fmt(weather.precipitationMm, 1)} mm{weather.precipitationProbability !== null ? ` · ${Math.round(weather.precipitationProbability)} %` : ""}
       </span>
-      <span className="flex items-center gap-1 text-muted" title="Vítr">
-        <Wind className="h-4 w-4" />
+      <span className="chip bg-card-2 text-muted" title="Vítr">
+        <Wind className="h-3.5 w-3.5" />
         {fmt(weather.windMs)} m/s
       </span>
     </div>

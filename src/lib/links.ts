@@ -29,7 +29,24 @@ export function smsUrl(number: string, body: string, platform: Platform): string
   return `sms:${number}${sep}body=${encodeURIComponent(body)}`;
 }
 
-export const BRNOID_WEB = "https://www.brnoid.cz/";
+export const BRNOID_WEB = "https://www.brnoid.cz/cs/";
+
+/**
+ * Na iPhonu se z nainstalované PWA odkazy otevírají ve vestavěném prohlížeči, který
+ * nesdílí přihlášení se Safari. Schéma „x-safari-https“ (iOS 17+) otevře odkaz přímo v Safari.
+ */
+export function safariUrl(url: string): string {
+  return url.replace(/^https:\/\//, "x-safari-https://");
+}
+
+/** Dny do konce platnosti (kladné = platí, 0 = poslední den, záporné = propadlá). */
+export function daysLeft(validTo: string, nowMs: number): number {
+  const [y, m, d] = validTo.split("-").map(Number);
+  const end = Date.UTC(y, m - 1, d);
+  const now = new Date(nowMs);
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((end - today) / 86400_000);
+}
 
 /** Android intent – otevře aplikaci, pokud je nainstalovaná, jinak web brnoid.cz. */
 export function brnoIdIntentUrl(androidPackage: string): string {

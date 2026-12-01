@@ -23,7 +23,7 @@ export function ConnectionCard({ connection, walkMin, now, user }: { connection:
   const minutesTo = (realDeparture - now) / 60_000;
 
   return (
-    <article className="card p-4">
+    <article className="card p-3.5">
       <div className="flex items-start gap-3">
         <LineBadge line={first.line} mode={first.mode} night={first.night} size="lg" />
         <div className="min-w-0 flex-1">
@@ -32,7 +32,7 @@ export function ConnectionCard({ connection, walkMin, now, user }: { connection:
             <span className="truncate font-semibold text-ink">{first.headsign}</span>
           </div>
           <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-            <span className="text-2xl font-extrabold tabular-nums">{formatClock(first.departure)}</span>
+            <span className="text-xl font-extrabold tabular-nums">{formatClock(first.departure)}</span>
             {delay !== null && delay > 0 && <span className="text-sm font-bold text-accent">+{delay} min</span>}
             {delay === 0 && <span className="text-xs font-semibold text-ok">včas</span>}
             <span className="text-sm text-muted">{minutesTo <= 0.5 ? "odjíždí" : `za ${formatIn(minutesTo)}`}</span>
@@ -65,7 +65,10 @@ export function ConnectionCard({ connection, walkMin, now, user }: { connection:
       )}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <CatchBadge departure={first.departure} delayMin={delay} walkMin={walkMin} now={now} />
+        <span className="flex flex-col gap-0.5">
+          <CatchBadge departure={first.departure} delayMin={delay} walkMin={walkMin} now={now} />
+          <span className="pl-1 text-[11px] text-muted">odhad ~{Math.max(1, Math.ceil(walkMin))} min na zastávku</span>
+        </span>
         <span className="flex items-center gap-1 text-sm text-muted">
           <Clock className="h-4 w-4" /> v cíli {formatClock(connection.arrival)}
           {connection.walkToTargetMin > 0 && (
@@ -82,7 +85,7 @@ export function ConnectionCard({ connection, walkMin, now, user }: { connection:
           <button
             type="button"
             onClick={() => setShowMap((v) => !v)}
-            className="btn-soft min-h-10 w-full text-sm"
+            className="btn-soft min-h-9 w-full text-[13px]"
             aria-expanded={showMap}
           >
             <MapIcon className="h-4 w-4" />

@@ -26,11 +26,11 @@ interface Props {
 
 function Countdown({ leaveBy, now }: { leaveBy: number; now: number }) {
   const min = (leaveBy - now) / 60_000;
-  if (min <= 0.5) return <span className="text-5xl font-black text-accent">Vyraz hned!</span>;
+  if (min <= 0.5) return <span className="text-4xl font-black text-yellow-300">Vyraz hned!</span>;
   return (
     <span className="flex items-baseline gap-2">
-      <span className="text-lg font-semibold text-white/80">Vyraz za</span>
-      <span className="text-6xl font-black tabular-nums">{formatIn(min)}</span>
+      <span className="text-base font-semibold text-white/80">Vyraz za</span>
+      <span className="text-5xl font-black tabular-nums">{formatIn(min)}</span>
     </span>
   );
 }
@@ -82,7 +82,7 @@ export function NightSheet({ open, onClose, home, position, stopId, now, walkSpe
       tall
       title={
         <span className="flex items-center gap-2">
-          <MoonStar className="h-6 w-6 text-accent" /> Poslední rozjezd domů
+          <MoonStar className="h-5 w-5 text-indigo-500" /> Poslední rozjezd domů
         </span>
       }
       subtitle={home ? `Domů: ${home.placeName}` : "Nejdřív si v nastavení nastav cíl Domů."}
@@ -99,7 +99,7 @@ export function NightSheet({ open, onClose, home, position, stopId, now, walkSpe
         {error && !data && <p className="card p-4 text-sm text-muted">{error}</p>}
 
         {best && (
-          <section className="rounded-3xl bg-night p-5 text-white shadow-card">
+          <section className="rounded-3xl bg-gradient-to-br from-night to-indigo-900 p-5 text-white shadow-card">
             <Countdown leaveBy={best.leaveBy} now={now} />
             <p className="mt-1 text-sm text-white/80">nejpozději v {formatClock(best.leaveBy)}</p>
             <div className="mt-4 flex items-center gap-3">

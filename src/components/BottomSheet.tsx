@@ -95,11 +95,11 @@ export function BottomSheet({ open, onClose, title, subtitle, children, footer, 
           <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line" aria-hidden />
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <h2 className="text-xl font-bold leading-tight">{title}</h2>
+              <h2 className="text-lg font-extrabold leading-tight tracking-tight">{title}</h2>
               {subtitle && <div className="mt-0.5 text-sm text-muted">{subtitle}</div>}
             </div>
-            <button type="button" onClick={onClose} className="btn-soft h-10 w-10 shrink-0 rounded-full px-0" aria-label="Zavřít">
-              <X className="h-5 w-5" />
+            <button type="button" onClick={onClose} className="btn-soft h-9 min-h-0 w-9 shrink-0 rounded-full px-0" aria-label="Zavřít">
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>

@@ -24,8 +24,9 @@ export default {
         sans: ["system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "Helvetica Neue", "Arial", "sans-serif"],
       },
       boxShadow: {
-        card: "0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px -6px rgb(0 0 0 / 0.12)",
+        card: "0 1px 2px rgb(0 0 0 / 0.04), 0 6px 20px -10px rgb(0 0 0 / 0.18)",
         sheet: "0 -8px 32px -8px rgb(0 0 0 / 0.35)",
+        dock: "0 8px 30px -6px rgb(0 0 0 / 0.25), 0 2px 6px rgb(0 0 0 / 0.06)",
       },
       keyframes: {
         "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },

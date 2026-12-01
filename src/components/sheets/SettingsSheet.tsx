@@ -16,6 +16,7 @@ interface Props {
   onSave: (s: Settings) => boolean;
   stops: Stop[];
   position: LatLon | null;
+  focusSection?: string | null;
 }
 
 interface Status {
@@ -40,7 +41,7 @@ function NumberField({ label, value, step, min, max, suffix, onChange }: { label
 }
 
 /** Nastavení: oblíbené cíle, koeficienty dopravy, chůze a výchozí poloha (uloženo v localStorage). */
-export function SettingsSheet({ open, onClose, settings, onSave, stops, position }: Props) {
+export function SettingsSheet({ open, onClose, settings, onSave, stops, position, focusSection }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
   const status = useApi<Status>(open ? "/api/status" : null);
@@ -51,6 +52,12 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
       setError(null);
     }
   }, [open, settings]);
+
+  useEffect(() => {
+    if (!open || !focusSection) return;
+    const t = window.setTimeout(() => document.getElementById(focusSection)?.scrollIntoView({ behavior: "smooth", block: "start" }), 350);
+    return () => window.clearTimeout(t);
+  }, [open, focusSection]);
 
   const sortedStops = [...stops].sort((a, b) => collator.compare(a.name, b.name));
   const dests = [...draft.destinations].sort((a, b) => a.priority - b.priority);
@@ -90,7 +97,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
   const save = () => {
     const parsed = settingsSchema.safeParse(draft);
     if (!parsed.success) {
-      setError("Zkontroluj nastavení – každý cíl musí mít název.");
+      setError(parsed.error.issues.some((i) => i.path[0] === "pass") ? "Odkaz na Brno iD musí začínat https://" : "Zkontroluj nastavení – každý cíl musí mít název.");
       return;
     }
     if (onSave(parsed.data)) onClose();
@@ -189,6 +196,41 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           </div>
         </section>
 
+        <section id="salinkarta" className="space-y-3">
+          <h3 className="text-lg font-bold">Moje Šalinkarta</h3>
+          <p className="text-sm text-muted">Údaje jsou jen pro tvůj přehled v panelu Jízdenka (ukládají se pouze v tomto telefonu).</p>
+          <label className="block">
+            <span className="label">Platí do</span>
+            <input
+              type="date"
+              className="input"
+              value={draft.pass.validTo ?? ""}
+              onChange={(e) => setDraft((d) => ({ ...d, pass: { ...d.pass, validTo: e.target.value || null } }))}
+            />
+          </label>
+          <label className="block">
+            <span className="label">Typ jízdenky</span>
+            <input className="input" placeholder="např. Roční · zóny 100+101" maxLength={60} value={draft.pass.label} onChange={(e) => setDraft((d) => ({ ...d, pass: { ...d.pass, label: e.target.value } }))} />
+          </label>
+          <label className="block">
+            <span className="label">Nosič</span>
+            <input className="input" placeholder="např. Apple Pay •• 1234 / Občanka" maxLength={60} value={draft.pass.carrier} onChange={(e) => setDraft((d) => ({ ...d, pass: { ...d.pass, carrier: e.target.value } }))} />
+          </label>
+          <label className="block">
+            <span className="label">Můj odkaz na Brno iD (nepovinné)</span>
+            <input
+              className="input"
+              type="url"
+              inputMode="url"
+              placeholder="https://www.brnoid.cz/…"
+              maxLength={400}
+              value={draft.pass.url}
+              onChange={(e) => setDraft((d) => ({ ...d, pass: { ...d.pass, url: e.target.value.trim() } }))}
+            />
+            <span className="mt-1 block text-xs text-muted">Přihlas se v Safari, otevři stránku se Šalinkartou, zkopíruj adresu a vlož ji sem.</span>
+          </label>
+        </section>
+
         <section className="space-y-4">
           <h3 className="text-lg font-bold">Výběr zastávky</h3>
           <p className="text-sm text-muted">Efektivní vzdálenost = reálná vzdálenost × koeficient. Nižší koeficient = vyšší priorita.</p>
@@ -197,6 +239,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           <NumberField label="Koeficient autobus" value={draft.weights.bus} step={0.1} min={0.5} max={3} suffix="×" onChange={(v) => setDraft((d) => ({ ...d, weights: { ...d.weights, bus: v } }))} />
           <NumberField label="Okruh hledání" value={draft.radiusM} step={50} min={200} max={2000} suffix=" m" onChange={(v) => setDraft((d) => ({ ...d, radiusM: v }))} />
           <NumberField label="Rychlost chůze" value={draft.walkSpeedKmh} step={0.1} min={2} max={8} suffix=" km/h" onChange={(v) => setDraft((d) => ({ ...d, walkSpeedKmh: v }))} />
+          <NumberField label="Rezerva na cestu ven (budova, výtah…)" value={draft.exitBufferMin} step={1} min={0} max={15} suffix=" min" onChange={(v) => setDraft((d) => ({ ...d, exitBufferMin: v }))} />
           <NumberField label="Koeficient zástavby" value={draft.detour} step={0.05} min={1} max={2} suffix="×" onChange={(v) => setDraft((d) => ({ ...d, detour: v }))} />
         </section>
 

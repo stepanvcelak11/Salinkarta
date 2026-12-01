@@ -20,6 +20,21 @@ export const destinationSchema = z.object({
 
 export type Destination = z.infer<typeof destinationSchema>;
 
+export const passSchema = z.object({
+  /** konec platnosti Šalinkarty (YYYY-MM-DD) */
+  validTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  /** typ jízdenky, např. „Roční · zóny 100+101“ */
+  label: z.string().max(60),
+  /** nosič, např. „Apple Pay •• 1234“ nebo „Občanka“ */
+  carrier: z.string().max(60),
+  /** vlastní odkaz na stránku Brno iD (např. přímo sekce se Šalinkartou) */
+  url: z.string().max(400).refine((v) => v === "" || /^https:\/\//.test(v), "Odkaz musí začínat https://"),
+});
+
+export type SalinkartaPass = z.infer<typeof passSchema>;
+
+export const DEFAULT_PASS: SalinkartaPass = { validTo: null, label: "", carrier: "", url: "" };
+
 export const settingsSchema = z.object({
   version: z.literal(1),
   destinations: z.array(destinationSchema).max(8),
@@ -31,9 +46,12 @@ export const settingsSchema = z.object({
   radiusM: z.number().int().min(200).max(2000),
   walkSpeedKmh: z.number().min(2).max(8),
   detour: z.number().min(1).max(2),
+  /** minuty navíc na cestu z budovy ven (připočtou se k chůzi) */
+  exitBufferMin: z.number().int().min(0).max(15).default(0),
   locationMode: z.enum(["gps", "simulated"]),
   simulatedPlaceId: z.string(),
   manualStopId: z.string().nullable(),
+  pass: passSchema.default(DEFAULT_PASS),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
@@ -50,9 +68,11 @@ export const DEFAULT_SETTINGS: Settings = {
   radiusM: 600,
   walkSpeedKmh: WALK_SPEED_KMH,
   detour: URBAN_DETOUR,
+  exitBufferMin: 0,
   locationMode: "gps",
   simulatedPlaceId: "ceska",
   manualStopId: null,
+  pass: { ...DEFAULT_PASS },
 };
 
 export const SETTINGS_KEY = "brnogo.settings.v1";

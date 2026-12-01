@@ -26,7 +26,7 @@ export function ParkingSheet({ open, onClose, position, now }: { open: boolean; 
   }, [parking.data, position]);
 
   return (
-    <BottomSheet open={open} onClose={onClose} tall title={<span className="flex items-center gap-2"><CircleParking className="h-6 w-6 text-bus" /> Parkování &amp; zóny</span>}>
+    <BottomSheet open={open} onClose={onClose} tall title={<span className="flex items-center gap-2"><CircleParking className="h-5 w-5 text-bus" /> Parkování &amp; zóny</span>}>
       <div className="space-y-3">
         <section className={`rounded-2xl p-4 ${status ? (status.paid ? "bg-accent text-white" : "bg-ok text-white") : "card"}`} aria-live="polite">
           {!position && <p className="text-sm">Zóna se určí podle tvé polohy.</p>}
@@ -40,7 +40,7 @@ export function ParkingSheet({ open, onClose, position, now }: { open: boolean; 
           {zone && status && (
             <>
               <p className="text-sm font-semibold uppercase tracking-wide opacity-80">{zone.name}</p>
-              <p className="mt-1 text-3xl font-black">{status.paid ? "Teď se platí" : "Teď zdarma"}</p>
+              <p className="mt-1 text-2xl font-black">{status.paid ? "Teď se platí" : "Teď zdarma"}</p>
               {status.activeRule && (
                 <p className="mt-1 text-lg font-bold">
                   {status.activeRule.pricePerHour} Kč/h{status.activeRule.maxHours ? ` · max. ${status.activeRule.maxHours} h` : ""}
@@ -69,9 +69,9 @@ export function ParkingSheet({ open, onClose, position, now }: { open: boolean; 
         {lots.map((l) => {
           const ratio = l.free !== null && l.capacity ? l.free / l.capacity : null;
           return (
-            <article key={l.id} className="card p-4">
+            <article key={l.id} className="card p-3.5">
               <div className="flex items-start gap-3">
-                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-black text-white ${l.kind === "pr" ? "bg-trolley" : "bg-bus"}`}>
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-black text-white ${l.kind === "pr" ? "bg-trolley" : "bg-bus"}`}>
                   {l.kind === "pr" ? "P+R" : <Car className="h-5 w-5" />}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -84,7 +84,7 @@ export function ParkingSheet({ open, onClose, position, now }: { open: boolean; 
                 <div className="text-right">
                   {l.free !== null ? (
                     <>
-                      <p className={`text-2xl font-black tabular-nums ${l.free === 0 ? "text-accent" : ratio !== null && ratio < 0.15 ? "text-warn" : "text-ok"}`}>{l.free}</p>
+                      <p className={`text-xl font-black tabular-nums ${l.free === 0 ? "text-accent" : ratio !== null && ratio < 0.15 ? "text-warn" : "text-ok"}`}>{l.free}</p>
                       <p className="text-xs text-muted">volných</p>
                     </>
                   ) : (

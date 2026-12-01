@@ -1,6 +1,6 @@
 "use client";
 
-import { MoonStar, WifiOff } from "lucide-react";
+import { ChevronRight, MoonStar, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { useLocation } from "@/hooks/useLocation";
@@ -40,6 +40,7 @@ export function BrnoGoApp() {
   const [sessionStopId, setSessionStopId] = useState<string | null>(null);
   const [connectionLines, setConnectionLines] = useState<string[]>([]);
   const [online, setOnline] = useState(true);
+  const [settingsFocus, setSettingsFocus] = useState<string | null>(null);
 
   const stops = useMemo(() => stopsApi.data?.stops ?? [], [stopsApi.data]);
   const lineModes = stopsApi.data?.lineModes ?? {};
@@ -118,7 +119,8 @@ export function BrnoGoApp() {
   const closeSheet = useCallback(() => setSheet(null), []);
   const onLines = useCallback((lines: string[]) => setConnectionLines((prev) => (lines.every((l) => prev.includes(l)) ? prev : [...new Set([...prev, ...lines])])), []);
 
-  const walkMin = hasRealPosition && selected ? selected.walkMin : 0;
+  // odhad času na zastávku: chůze + volitelná rezerva na cestu z budovy
+  const walkMin = (hasRealPosition && selected ? selected.walkMin : 0) + settings.exitBufferMin;
   const locationProblem = location.status === "denied" || location.status === "unavailable";
 
   if (!loaded) {
@@ -131,21 +133,32 @@ export function BrnoGoApp() {
     );
   }
 
+  const hour = Math.floor(minutesOfDay / 60);
+  const greeting = hour < 5 ? "Dobrou noc" : hour < 10 ? "Dobré ráno" : hour < 12 ? "Dobré dopoledne" : hour < 18 ? "Dobré odpoledne" : "Dobrý večer";
+
   return (
-    <div className="mx-auto min-h-dvh max-w-xl pb-28">
+    <div className="mx-auto min-h-dvh max-w-xl pb-32">
       <ServiceWorkerRegister />
-      <header className="sticky top-0 z-30 bg-bg/95 backdrop-blur pt-safe">
-        <DisruptionBanner items={relevantDisruptions} onOpen={() => setSheet("disruptions")} />
-        <div className="flex items-center justify-between gap-3 px-4">
-          <WeatherBar weather={weatherApi.data} error={weatherApi.error} loading={weatherApi.loading} />
-          <span className="flex shrink-0 items-center gap-2 text-sm font-bold tabular-nums">
-            {!online && <WifiOff className="h-4 w-4 text-warn" aria-label="Offline" />}
+      <header className="sticky top-0 z-30 border-b border-line/50 bg-bg pt-safe">
+        <div className="flex items-center justify-between gap-3 px-4 pt-3">
+          <div className="min-w-0">
+            <p className="text-lg font-extrabold leading-tight tracking-tight">
+              {greeting} <span aria-hidden>👋</span>
+            </p>
+          </div>
+          <span className="flex shrink-0 items-center gap-2 rounded-full bg-card-2 px-2.5 py-1 text-sm font-bold tabular-nums">
+            {!online && <WifiOff className="h-3.5 w-3.5 text-warn" aria-label="Offline" />}
             {formatClock(now)}
           </span>
         </div>
+        <div className="px-4 pb-2.5 pt-1.5">
+          <WeatherBar weather={weatherApi.data} error={weatherApi.error} loading={weatherApi.loading} />
+        </div>
       </header>
 
-      <main className="space-y-4 px-4 pt-2">
+      <main className="space-y-4 px-4 pt-3">
+        <DisruptionBanner items={relevantDisruptions} onOpen={() => setSheet("disruptions")} />
+
         <StopHeader
           selected={selected}
           alternatives={alternatives}
@@ -176,7 +189,11 @@ export function BrnoGoApp() {
         <DestinationGrid
           destinations={orderedDestinations}
           promotedId={promotedId}
-          disabled={!selected}
+          stop={selected?.stop ?? null}
+          now={now}
+          walkMin={walkMin}
+          walkSpeedKmh={settings.walkSpeedKmh}
+          detour={settings.detour}
           onPick={(d) => {
             setDestination(d);
             setSheet("connections");
@@ -187,10 +204,18 @@ export function BrnoGoApp() {
           type="button"
           onClick={() => setSheet("night")}
           disabled={!home}
-          className={`btn min-h-16 w-full text-lg ${night ? "bg-night text-white shadow-card ring-2 ring-accent/60" : "card text-ink"}`}
+          className={`flex w-full items-center gap-3 rounded-2xl p-3.5 text-left transition active:scale-[.98] disabled:opacity-50 ${
+            night ? "bg-gradient-to-r from-night to-indigo-900 text-white shadow-card" : "card"
+          }`}
         >
-          <MoonStar className={`h-6 w-6 ${night ? "text-yellow-300" : "text-night dark:text-white"}`} />
-          Poslední rozjezd domů
+          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${night ? "bg-white/15" : "bg-night/10 dark:bg-white/10"}`}>
+            <MoonStar className={`h-5 w-5 ${night ? "text-yellow-300" : "text-indigo-500 dark:text-indigo-300"}`} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-bold">Poslední rozjezd domů</span>
+            <span className={`block text-xs ${night ? "text-white/70" : "text-muted"}`}>Noční linky N89–N99 a kdy vyrazit</span>
+          </span>
+          <ChevronRight className={`h-5 w-5 ${night ? "text-white/70" : "text-muted"}`} />
         </button>
       </main>
 
@@ -210,9 +235,29 @@ export function BrnoGoApp() {
       />
       <NightSheet open={sheet === "night"} onClose={closeSheet} home={home} position={position} stopId={selected?.stop.id ?? null} now={now} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} />
       <ParkingSheet open={sheet === "parking"} onClose={closeSheet} position={position} now={now} />
-      <RescueSheet open={sheet === "rescue"} onClose={closeSheet} position={position} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} />
-      <TicketSheet open={sheet === "ticket"} onClose={closeSheet} />
-      <SettingsSheet open={sheet === "settings"} onClose={closeSheet} settings={settings} onSave={save} stops={stops} position={location.position} />
+      <RescueSheet open={sheet === "rescue"} onClose={closeSheet} position={position} stops={stops} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} />
+      <TicketSheet
+        open={sheet === "ticket"}
+        onClose={closeSheet}
+        pass={settings.pass}
+        now={now}
+        onEditPass={() => {
+          setSettingsFocus("salinkarta");
+          setSheet("settings");
+        }}
+      />
+      <SettingsSheet
+        open={sheet === "settings"}
+        onClose={() => {
+          setSettingsFocus(null);
+          closeSheet();
+        }}
+        settings={settings}
+        onSave={save}
+        stops={stops}
+        position={location.position}
+        focusSection={settingsFocus}
+      />
       <DisruptionsSheet open={sheet === "disruptions"} onClose={closeSheet} items={relevantDisruptions} lineModes={lineModes} />
       <LocationSheet
         open={sheet === "location"}

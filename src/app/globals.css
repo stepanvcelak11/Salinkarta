@@ -3,12 +3,12 @@
 @tailwind utilities;
 
 :root {
-  --bg: 243 244 247;
+  --bg: 245 246 250;
   --card: 255 255 255;
-  --card-2: 236 238 242;
-  --ink: 17 20 26;
-  --muted: 98 105 118;
-  --line: 222 225 231;
+  --card-2: 239 241 246;
+  --ink: 20 23 31;
+  --muted: 105 112 128;
+  --line: 226 229 236;
   --accent: 200 20 31;
   --ok: 22 150 74;
   --warn: 226 120 0;
@@ -17,9 +17,9 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: 13 15 19;
-    --card: 25 28 34;
-    --card-2: 35 39 47;
+    --bg: 12 13 17;
+    --card: 24 26 33;
+    --card-2: 36 39 49;
     --ink: 236 238 242;
     --muted: 152 159 172;
     --line: 46 51 61;
@@ -28,6 +28,11 @@
     --warn: 255 159 40;
     color-scheme: dark;
   }
+}
+
+html {
+  height: 100%;
+  background: rgb(var(--bg));
 }
 
 html,
@@ -44,13 +49,13 @@ body {
 
 @layer components {
   .card {
-    @apply rounded-2xl bg-card shadow-card;
+    @apply rounded-2xl border border-line/60 bg-card shadow-card;
   }
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 font-semibold transition active:scale-[.98] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
   }
   .btn-primary {
-    @apply btn bg-accent text-white min-h-12;
+    @apply btn bg-accent text-white min-h-11;
   }
   .btn-soft {
     @apply btn bg-card-2 text-ink min-h-11;
@@ -71,6 +76,10 @@ body {
 }
 .pt-safe {
   padding-top: env(safe-area-inset-top);
+}
+/* plovoucí lišta vždy nad home indikátorem iPhonu */
+.dock {
+  bottom: calc(env(safe-area-inset-bottom) + 0.5rem);
 }
 
 @media (prefers-reduced-motion: reduce) {

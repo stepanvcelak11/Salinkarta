@@ -165,7 +165,9 @@ export interface ZonesResponse {
 
 export interface Amenity extends LatLon {
   id: string;
-  kind: "toilet" | "fountain";
+  kind: "toilet" | "fountain" | "other";
+  /** místo přidané uživatelem (uložené jen v zařízení) */
+  custom?: boolean;
   name: string;
   accessible: boolean | null;
   fee: string | null;

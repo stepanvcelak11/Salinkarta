@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "Nejbližší zastávka, spoje do oblíbených cílů jedním klepnutím, noční rozjezd, parkování, WC, pítka a Šalinkarta.",
   manifest: "/manifest.json",
   applicationName: "BrnoGo",
-  appleWebApp: { capable: true, title: "BrnoGo", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "BrnoGo", statusBarStyle: "default" },
   formatDetection: { telephone: false },
   icons: {
     icon: [

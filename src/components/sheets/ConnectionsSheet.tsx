@@ -51,13 +51,13 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
       title={
         destination ? (
           <span className="flex items-center gap-2">
-            <DestinationIcon icon={destination.icon} className="h-6 w-6 text-accent" /> {destination.label}
+            <DestinationIcon icon={destination.icon} className="h-5 w-5 text-accent" /> {destination.label}
           </span>
         ) : (
           "Spoje"
         )
       }
-      subtitle={stop && destination ? `z ${stop.name} → ${destination.placeName} · na zastávku ${Math.max(0, Math.ceil(walkMin))} min chůze` : undefined}
+      subtitle={stop && destination ? `z ${stop.name} → ${destination.placeName} · na zastávku odhadem ~${Math.max(1, Math.ceil(walkMin))} min` : undefined}
       footer={
         <button type="button" className="btn-soft w-full" onClick={reload} disabled={loading}>
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Obnovit
