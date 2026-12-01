@@ -26,6 +26,8 @@ export interface NetworkData {
   stops: Stop[];
   platforms: Platform[];
   patterns: Pattern[];
+  /** oficiální minimální časy přestupu IDS JMK: ploché trojice [z nástupiště, na nástupiště, minuty] */
+  transfers?: number[];
 }
 
 export function isNightLine(line: string): boolean {

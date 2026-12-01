@@ -129,7 +129,7 @@ export interface GtfsBuildOptions {
 
 export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): NetworkData {
   const small = unzipSync(zip, {
-    filter: (f) => ["stops.txt", "routes.txt", "trips.txt", "calendar.txt", "calendar_dates.txt"].includes(f.name.split("/").pop() ?? ""),
+    filter: (f) => ["stops.txt", "routes.txt", "trips.txt", "calendar.txt", "calendar_dates.txt", "transfers.txt"].includes(f.name.split("/").pop() ?? ""),
   });
   const read = (name: string): Row[] => {
     const entry = Object.entries(small).find(([k]) => k.split("/").pop() === name);
@@ -320,6 +320,19 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
     });
   }
 
+  // oficiální minimální časy přestupu mezi nástupišti (bez vazeb na konkrétní spoje)
+  const transfers: number[] = [];
+  for (const t of read("transfers.txt")) {
+    if (t.from_trip_id || t.to_trip_id || t.from_route_id || t.to_route_id) continue;
+    if (t.transfer_type !== "2") continue;
+    const a = platformIndex.get(t.from_stop_id);
+    const b = platformIndex.get(t.to_stop_id);
+    if (a === undefined || b === undefined || a === b) continue;
+    const sec = Number(t.min_transfer_time);
+    if (!Number.isFinite(sec) || sec < 0 || sec > 1800) continue;
+    transfers.push(a, b, Math.round((sec / 60) * 10) / 10);
+  }
+
   // odstraníme zastávky bez obsluhy
   const used = new Set(patterns.flatMap((p) => p.stops));
   const remap = new Map<number, number>();
@@ -332,5 +345,5 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
   for (const p of patterns) p.stops = p.stops.map((i) => remap.get(i)!);
   annotateStops(finalStops, patterns);
 
-  return { source: "gtfs", generatedAt: new Date().toISOString(), origin: opts.origin, stops: finalStops, platforms, patterns };
+  return { source: "gtfs", generatedAt: new Date().toISOString(), origin: opts.origin, stops: finalStops, platforms, patterns, transfers };
 }

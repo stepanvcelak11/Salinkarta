@@ -1,4 +1,5 @@
 import { haversine, walkMinutes } from "../geo";
+import type { Platform } from "../types";
 import { dayTypeFor, pragueMidnight } from "../time";
 import type { Connection, LatLon, Leg, Stop } from "../types";
 import type { NetworkData, Pattern } from "./model";
@@ -12,7 +13,11 @@ export interface NetworkIndex {
   data: NetworkData;
   byId: Map<string, number>;
   visits: StopVisit[][];
+  /** (z nástupiště, na nástupiště) → oficiální min. čas přestupu v minutách */
+  transferTimes: Map<number, number>;
 }
+
+const pairKey = (a: number, b: number) => a * 1_000_000 + b;
 
 export function indexNetwork(data: NetworkData): NetworkIndex {
   const byId = new Map<string, number>();
@@ -23,7 +28,10 @@ export function indexNetwork(data: NetworkData): NetworkIndex {
       if (pos < pattern.stops.length - 1) visits[s].push({ p, pos });
     });
   });
-  return { data, byId, visits };
+  const transferTimes = new Map<number, number>();
+  const t = data.transfers ?? [];
+  for (let i = 0; i + 2 < t.length; i += 3) transferTimes.set(pairKey(t[i], t[i + 1]), t[i + 2]);
+  return { data, byId, visits, transferTimes };
 }
 
 interface ServiceDay {
@@ -105,6 +113,29 @@ function makeLeg(idx: NetworkIndex, p: number, fromPos: number, toPos: number, t
   };
 }
 
+export interface TransferEstimate {
+  /** odhad docházky mezi nástupišti (min) */
+  walkMin: number;
+  distanceM: number | null;
+  official: boolean;
+}
+
+/**
+ * Docházka při přestupu mezi dvěma nástupišti: oficiální údaj IDS JMK, jinak odhad
+ * ze vzdálenosti nástupišť (nad ~35 m počítá s přecházením ulice / semaforem).
+ */
+export function transferWalk(idx: NetworkIndex, fromPlatform: number, toPlatform: number): TransferEstimate {
+  const a: Platform | undefined = idx.data.platforms[fromPlatform];
+  const b: Platform | undefined = idx.data.platforms[toPlatform];
+  const distanceM = a && b ? haversine(a, b) : null;
+  const official = fromPlatform >= 0 && toPlatform >= 0 ? idx.transferTimes.get(pairKey(fromPlatform, toPlatform)) : undefined;
+  if (official !== undefined) return { walkMin: official, distanceM, official: true };
+  if (fromPlatform === toPlatform && fromPlatform >= 0) return { walkMin: 0, distanceM: 0, official: false };
+  if (distanceM === null) return { walkMin: 1.5, distanceM: null, official: false };
+  const walk = distanceM <= 15 ? 0.5 : walkMinutes(distanceM, 4.8, 1.3) + (distanceM > 35 ? 1 : 0);
+  return { walkMin: Math.round(walk * 10) / 10, distanceM, official: false };
+}
+
 export interface TargetStop {
   index: number;
   stop: Stop;
@@ -140,6 +171,12 @@ export interface RouteOptions {
   fromMs?: number;
   /** max. rozdíl příjezdu oproti nejrychlejšímu spoji (min), výchozí 75 */
   maxSpreadMin?: number;
+  /** „cena“ jednoho přestupu v minutách při výběru spojů (výchozí 3) */
+  transferPenaltyMin?: number;
+  /** násobek docházky mezi nástupišti (výchozí 1) */
+  transferWalkFactor?: number;
+  /** rezerva k docházce při přestupu (min, výchozí 0) */
+  transferBufferMin?: number;
 }
 
 export const DEFAULT_ROUTE_OPTIONS: Omit<RouteOptions, "nowMs"> = {
@@ -257,25 +294,36 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
           if (second.line === pattern.line) continue;
           const exit2 = bestExit(o.p, o.pos);
           if (!exit2) continue;
-          const next = nextTrips(second, o.pos, arriveAt + options.transferMin * 60_000, days, 1, untilMs + 60 * 60_000);
+          const tw = transferWalk(idx, pattern.platforms?.[k] ?? -1, second.platforms?.[o.pos] ?? -1);
+          const needMin = Math.max(options.transferMin, tw.walkMin * (options.transferWalkFactor ?? 1) + (options.transferBufferMin ?? 0));
+          const next = nextTrips(second, o.pos, arriveAt + Math.ceil(needMin * 60) * 1000, days, 1, untilMs + 60 * 60_000);
           if (next.length === 0) continue;
-          push([makeLeg(idx, visit.p, visit.pos, k, trip), makeLeg(idx, o.p, o.pos, exit2.pos, next[0])], exit2.walkMin);
+          const leg2 = makeLeg(idx, o.p, o.pos, exit2.pos, next[0]);
+          leg2.transferWalkMin = tw.walkMin;
+          leg2.transferDistanceM = tw.distanceM === null ? null : Math.round(tw.distanceM);
+          leg2.transferOfficial = tw.official;
+          push([makeLeg(idx, visit.p, visit.pos, k, trip), leg2], exit2.walkMin);
         }
       }
     }
   }
 
-  return selectConnections([...results.values()], options.limit, options.maxSpreadMin ?? 75);
+  return selectConnections([...results.values()], options.limit, options.maxSpreadMin ?? 75, options.transferPenaltyMin ?? 3);
 }
 
-/** Odstraní dominované spoje a vrátí nejbližší odjezdy. */
-export function selectConnections(all: Connection[], limit: number, maxSpreadMin = 75): Connection[] {
+/**
+ * Odstraní dominované spoje a vrátí nejbližší odjezdy.
+ * Spoje se porovnávají podle „zobecněného příjezdu“ = příjezd + přestupy × penalizace,
+ * takže přestup vyhraje nad přímým spojem, jen když ušetří víc než penalizaci.
+ */
+export function selectConnections(all: Connection[], limit: number, maxSpreadMin = 75, transferPenaltyMin = 3): Connection[] {
+  const g = (c: Connection) => c.arrival + c.transfers * transferPenaltyMin * 60_000;
   // pro každý odjezd z výchozí zastávky ponecháme nejlepší variantu
   const byDeparture = new Map<string, Connection>();
   for (const c of all) {
     const key = `${c.legs[0].line}@${c.departure}`;
     const prev = byDeparture.get(key);
-    if (!prev || c.arrival < prev.arrival || (c.arrival === prev.arrival && c.transfers < prev.transfers)) byDeparture.set(key, c);
+    if (!prev || g(c) < g(prev) || (g(c) === g(prev) && c.arrival < prev.arrival)) byDeparture.set(key, c);
   }
   const candidates = [...byDeparture.values()];
   const nonDominated = candidates.filter(
@@ -284,13 +332,24 @@ export function selectConnections(all: Connection[], limit: number, maxSpreadMin
         (o) =>
           o !== c &&
           o.departure >= c.departure &&
-          o.arrival <= c.arrival &&
-          o.transfers <= c.transfers &&
-          (o.departure > c.departure || o.arrival < c.arrival || o.transfers < c.transfers),
+          g(o) <= g(c) &&
+          (o.departure > c.departure || g(o) < g(c) || o.transfers < c.transfers),
       ),
   );
+  // stejný odjezd i příjezd různými linkami (např. 1/25/37 na stejný přestup) → jen jedna varianta,
+  // a to ta s nejdelším časem na přestup
+  const minGap = (c: Connection) => (c.legs.length > 1 ? c.legs[1].departure - c.legs[0].arrival : Infinity);
+  const unique = new Map<string, Connection>();
+  for (const c of nonDominated) {
+    const key = `${c.departure}|${c.arrival}|${c.transfers}|${c.legs[c.legs.length - 1].line}`;
+    const prev = unique.get(key);
+    if (!prev || minGap(c) > minGap(prev)) unique.set(key, c);
+  }
+  const deduped = [...unique.values()];
+  nonDominated.length = 0;
+  nonDominated.push(...deduped);
   nonDominated.sort((a, b) => a.departure - b.departure || a.arrival - b.arrival);
   if (nonDominated.length === 0) return [];
-  const bestArrival = Math.min(...nonDominated.map((c) => c.arrival));
-  return nonDominated.filter((c) => c.arrival - bestArrival <= maxSpreadMin * 60_000).slice(0, limit);
+  const best = Math.min(...nonDominated.map(g));
+  return nonDominated.filter((c) => g(c) - best <= maxSpreadMin * 60_000).slice(0, limit);
 }

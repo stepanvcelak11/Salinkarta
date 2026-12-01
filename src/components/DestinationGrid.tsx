@@ -5,6 +5,7 @@ import { useApi } from "@/hooks/useApi";
 import { catchVerdict } from "@/lib/catch";
 import type { Destination, DestinationIcon as IconName } from "@/lib/settings";
 import { formatIn } from "@/lib/time";
+import type { TravelStyle } from "@/lib/travelStyle";
 import type { ConnectionsResponse, Stop } from "@/lib/types";
 import { DestinationIcon } from "./DestinationIcon";
 import { LineBadge } from "./LineBadge";
@@ -28,13 +29,14 @@ interface TileProps {
   walkMin: number;
   walkSpeedKmh: number;
   detour: number;
+  style: TravelStyle;
   onPick: (d: Destination) => void;
 }
 
 /** Náhled nejbližšího spoje přímo na dlaždici. */
-function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour }: Omit<TileProps, "promoted" | "onPick">) {
+function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour, style }: Omit<TileProps, "promoted" | "onPick">) {
   const url = stop
-    ? `/api/connections?${new URLSearchParams({ from: stop.id, toLat: String(d.lat), toLon: String(d.lon), limit: "3", speed: String(walkSpeedKmh), detour: String(detour) })}`
+    ? `/api/connections?${new URLSearchParams({ from: stop.id, toLat: String(d.lat), toLon: String(d.lon), limit: "3", speed: String(walkSpeedKmh), detour: String(detour), style })}`
     : null;
   const { data, loading } = useApi<ConnectionsResponse>(url, 60_000);
   if (!stop) return <span className="text-xs text-muted">—</span>;
@@ -61,7 +63,7 @@ function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour }: Omit<TileP
   );
 }
 
-function Tile({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, onPick }: TileProps) {
+function Tile({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, style, onPick }: TileProps) {
   return (
     <button
       type="button"
@@ -78,7 +80,7 @@ function Tile({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, onPick }:
           <span className="block truncate text-[11px] text-muted">{d.placeName}</span>
         </span>
       </div>
-      <NextPreview d={d} stop={stop} now={now} walkMin={walkMin} walkSpeedKmh={walkSpeedKmh} detour={detour} />
+      <NextPreview d={d} stop={stop} now={now} walkMin={walkMin} walkSpeedKmh={walkSpeedKmh} detour={detour} style={style} />
       {promoted && (
         <span className="absolute right-2 top-2 flex h-5 items-center gap-0.5 rounded-full bg-accent px-1.5 text-[10px] font-bold text-white">
           <Sparkles className="h-3 w-3" /> teď
@@ -89,7 +91,7 @@ function Tile({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, onPick }:
 }
 
 /** Mřížka dlaždic cílů (2 sloupce) s náhledem nejbližšího spoje. */
-export function DestinationGrid(props: { destinations: Destination[]; promotedId: string | null; stop: Stop | null; now: number; walkMin: number; walkSpeedKmh: number; detour: number; onPick: (d: Destination) => void }) {
+export function DestinationGrid(props: { destinations: Destination[]; promotedId: string | null; stop: Stop | null; now: number; walkMin: number; walkSpeedKmh: number; detour: number; style: TravelStyle; onPick: (d: Destination) => void }) {
   const { destinations, promotedId, ...rest } = props;
   return (
     <section aria-label="Kam jedeš?">

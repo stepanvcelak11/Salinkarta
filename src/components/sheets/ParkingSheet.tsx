@@ -9,6 +9,14 @@ import { findZone, zoneStatus } from "@/lib/zones";
 import { BottomSheet } from "../BottomSheet";
 import { NavButtons } from "../NavButtons";
 
+/** „Parkovací dům DOMINI PARK – Brno, Husova 712/14a“ → název + adresa. */
+function splitName(name: string): { title: string; address: string | null } {
+  const m = /^(.*?)\s*[–-]\s*(Brno,.*)$/.exec(name) ?? /^(.*?),\s*(.+\d.*)$/.exec(name);
+  if (!m) return { title: name, address: null };
+  const title = m[1].replace(/^Parkovací dům\s+/i, "").replace(/^P\s*\+\s*R parkovací dům\s+/i, "P+R ").trim();
+  return { title: title || name, address: m[2].replace(/^Brno,\s*/, "") };
+}
+
 /** Parkování & zóny: rezidentní zóna podle GPS + nejbližší parkovací domy a P+R. */
 export function ParkingSheet({ open, onClose, position, now }: { open: boolean; onClose: () => void; position: LatLon | null; now: number }) {
   const zones = useApi<ZonesResponse>(open ? "/api/zones" : null);
@@ -75,10 +83,11 @@ export function ParkingSheet({ open, onClose, position, now }: { open: boolean; 
                   {l.kind === "pr" ? "P+R" : <Car className="h-5 w-5" />}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-bold leading-tight">{l.name}</p>
-                  <p className="text-sm text-muted">
+                  <p className="font-bold leading-tight">{splitName(l.name).title}</p>
+                  {splitName(l.name).address && <p className="truncate text-xs text-muted">{splitName(l.name).address}</p>}
+                  <p className="mt-0.5 text-xs font-semibold text-muted">
                     {l.distance !== null ? formatDistance(l.distance) : ""}
-                    {l.capacity ? ` · kapacita ${l.capacity}` : ""}
+                    {l.capacity ? ` · ${l.capacity} míst` : ""}
                   </p>
                 </div>
                 <div className="text-right">

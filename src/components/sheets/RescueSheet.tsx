@@ -8,6 +8,7 @@ import { formatDistance, haversine, walkMinutes } from "@/lib/geo";
 import type { AmenitiesResponse, Amenity, LatLon, Stop } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
 import { NavButtons } from "../NavButtons";
+import { PlacePicker, type PickedPlace } from "../PlacePicker";
 
 type Tab = "toilet" | "fountain" | "mine";
 
@@ -41,19 +42,13 @@ function emptyPlace(kind: Amenity["kind"], position: LatLon | null): Amenity {
 function PlaceForm({ initial, position, stops, onSave, onCancel, onDelete }: { initial: Amenity; position: LatLon | null; stops: Stop[]; onSave: (p: Amenity) => string | null; onCancel: () => void; onDelete?: () => void }) {
   const [p, setP] = useState<Amenity>(initial);
   const [error, setError] = useState<string | null>(null);
-  const [where, setWhere] = useState<string>(initial.lat ? "keep" : position ? "here" : "");
-  const sortedStops = useMemo(() => [...stops].sort((a, b) => a.name.localeCompare(b.name, "cs")), [stops]);
+  const [loc, setLoc] = useState<PickedPlace | null>(
+    initial.lat ? { name: "Uložená poloha", lat: initial.lat, lon: initial.lon } : position ? { name: "Moje poloha (tady)", ...position } : null,
+  );
 
   const submit = () => {
-    let loc: LatLon | null = null;
-    if (where === "keep") loc = { lat: p.lat, lon: p.lon };
-    else if (where === "here" && position) loc = position;
-    else if (where.startsWith("stop:")) {
-      const s = stops.find((x) => x.id === where.slice(5));
-      if (s) loc = { lat: s.lat, lon: s.lon };
-    }
     if (!loc) return setError("Vyber, kde místo je.");
-    const err = onSave({ ...p, ...loc, fee: p.fee?.trim() || null, openingHours: p.openingHours?.trim() || null, note: p.note?.trim() || undefined });
+    const err = onSave({ ...p, lat: loc.lat, lon: loc.lon, fee: p.fee?.trim() || null, openingHours: p.openingHours?.trim() || null, note: p.note?.trim() || undefined });
     if (err) setError(err);
   };
 
@@ -69,23 +64,7 @@ function PlaceForm({ initial, position, stops, onSave, onCancel, onDelete }: { i
         ))}
       </div>
       <input className="input" placeholder="Název (např. WC v kavárně Spolek)" maxLength={60} value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} />
-      <label className="block">
-        <span className="label">Kde to je</span>
-        <select className="input" value={where} onChange={(e) => setWhere(e.target.value)}>
-          <option value="" disabled>
-            Vyber polohu…
-          </option>
-          {initial.lat !== 0 && <option value="keep">Ponechat současnou polohu</option>}
-          {position && <option value="here">📍 Tady, kde právě stojím</option>}
-          <optgroup label="U zastávky">
-            {sortedStops.map((s) => (
-              <option key={s.id} value={`stop:${s.id}`}>
-                {s.name}
-              </option>
-            ))}
-          </optgroup>
-        </select>
-      </label>
+      <PlacePicker label="Kde to je" value={loc?.name ?? ""} stops={stops} position={position} onPick={setLoc} />
       <div className="grid grid-cols-2 gap-2">
         <input className="input" placeholder="Poplatek (např. zdarma)" maxLength={40} value={p.fee ?? ""} onChange={(e) => setP({ ...p, fee: e.target.value })} />
         <input className="input" placeholder="Otevřeno (např. 8–22)" maxLength={80} value={p.openingHours ?? ""} onChange={(e) => setP({ ...p, openingHours: e.target.value })} />

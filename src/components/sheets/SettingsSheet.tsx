@@ -7,7 +7,9 @@ import { PRESET_TARGETS, SIMULATED_PLACES } from "@/lib/places";
 import { DEFAULT_SETTINGS, DESTINATION_ICONS, settingsSchema, type Destination, type Settings } from "@/lib/settings";
 import type { LatLon, Stop } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
-import { ICON_LABELS } from "../DestinationIcon";
+import { DestinationIcon, ICON_LABELS } from "../DestinationIcon";
+import { PlacePicker } from "../PlacePicker";
+import { TravelStyleSlider } from "../TravelStyleSlider";
 
 interface Props {
   open: boolean;
@@ -22,8 +24,6 @@ interface Props {
 interface Status {
   network: { source: string; origin: string; generatedAt: string; stops: number; patterns: number };
 }
-
-const collator = new Intl.Collator("cs");
 
 function NumberField({ label, value, step, min, max, suffix, onChange }: { label: string; value: number; step: number; min: number; max: number; suffix?: string; onChange: (v: number) => void }) {
   return (
@@ -59,7 +59,6 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
     return () => window.clearTimeout(t);
   }, [open, focusSection]);
 
-  const sortedStops = [...stops].sort((a, b) => collator.compare(a.name, b.name));
   const dests = [...draft.destinations].sort((a, b) => a.priority - b.priority);
 
   const setDest = (id: string, patch: Partial<Destination>) =>
@@ -72,18 +71,6 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
     if (j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
     setDraft((d) => ({ ...d, destinations: list.map((x, k) => ({ ...x, priority: k })) }));
-  };
-
-  const pickPlace = (id: string, value: string) => {
-    if (value === "here" && position) return setDest(id, { lat: position.lat, lon: position.lon, placeName: "Moje poloha" });
-    const [kind, key] = value.split(":");
-    if (kind === "preset") {
-      const p = PRESET_TARGETS.find((x) => x.id === key);
-      if (p) setDest(id, { lat: p.lat, lon: p.lon, placeName: p.name });
-    } else if (kind === "stop") {
-      const s = stops.find((x) => x.id === key);
-      if (s) setDest(id, { lat: s.lat, lon: s.lon, placeName: s.name });
-    }
   };
 
   const add = () => {
@@ -127,58 +114,52 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           <h3 className="mb-2 text-lg font-bold">Oblíbené cíle</h3>
           <div className="space-y-3">
             {dests.map((d, i) => (
-              <div key={d.id} className="card space-y-3 p-3">
-                <div className="flex gap-2">
-                  <select className="input w-auto" value={d.icon} onChange={(e) => setDest(d.id, { icon: e.target.value as Destination["icon"] })} aria-label="Ikona">
-                    {DESTINATION_ICONS.map((ic) => (
-                      <option key={ic} value={ic}>
-                        {ICON_LABELS[ic]}
-                      </option>
-                    ))}
-                  </select>
-                  <input className="input" value={d.label} maxLength={32} onChange={(e) => setDest(d.id, { label: e.target.value })} aria-label="Název cíle" />
+              <div key={d.id} className="card space-y-3 p-3.5">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
+                    <DestinationIcon icon={d.icon} className="h-5 w-5" />
+                  </span>
+                  <input className="input font-semibold" value={d.label} maxLength={32} onChange={(e) => setDest(d.id, { label: e.target.value })} aria-label="Název cíle" placeholder="Název cíle" />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <label>
-                    <span className="label">Role</span>
-                    <select className="input" value={d.role} onChange={(e) => setDest(d.id, { role: e.target.value as Destination["role"] })}>
-                      <option value="home">Domů</option>
-                      <option value="work">Práce / Škola</option>
-                      <option value="other">Jiný cíl</option>
-                    </select>
-                  </label>
-                  <label>
-                    <span className="label">Místo</span>
-                    <select className="input" value="" onChange={(e) => e.target.value && pickPlace(d.id, e.target.value)}>
-                      <option value="">{d.placeName}</option>
-                      {position && <option value="here">📍 Moje aktuální poloha</option>}
-                      <optgroup label="Předvolby">
-                        {PRESET_TARGETS.map((p) => (
-                          <option key={p.id} value={`preset:${p.id}`}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                      <optgroup label="Zastávky">
-                        {sortedStops.map((s) => (
-                          <option key={s.id} value={`stop:${s.id}`}>
-                            {s.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    </select>
-                  </label>
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Ikona">
+                  {DESTINATION_ICONS.map((ic) => (
+                    <button
+                      key={ic}
+                      type="button"
+                      role="radio"
+                      aria-checked={d.icon === ic}
+                      aria-label={ICON_LABELS[ic]}
+                      onClick={() => setDest(d.id, { icon: ic })}
+                      className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${d.icon === ic ? "bg-accent text-white" : "bg-card-2 text-muted"}`}
+                    >
+                      <DestinationIcon icon={ic} className="h-4 w-4" />
+                    </button>
+                  ))}
                 </div>
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-card-2 p-1" role="radiogroup" aria-label="Role">
+                  {(
+                    [
+                      ["home", "Domů"],
+                      ["work", "Práce/Škola"],
+                      ["other", "Jiný"],
+                    ] as const
+                  ).map(([r, l]) => (
+                    <button key={r} type="button" role="radio" aria-checked={d.role === r} onClick={() => setDest(d.id, { role: r })} className={`btn min-h-8 px-1 text-xs ${d.role === r ? "bg-card text-ink shadow-card" : "text-muted"}`}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                <PlacePicker label="Místo" value={d.placeName} stops={stops} position={position} onPick={(p) => setDest(d.id, { lat: p.lat, lon: p.lon, placeName: p.name })} />
                 <div className="flex gap-2">
-                  <button type="button" className="btn-soft min-h-10 flex-1" onClick={() => move(d.id, -1)} disabled={i === 0} aria-label="Posunout výš">
+                  <button type="button" className="btn-soft min-h-9 flex-1" onClick={() => move(d.id, -1)} disabled={i === 0} aria-label="Posunout výš">
                     <ArrowUp className="h-4 w-4" />
                   </button>
-                  <button type="button" className="btn-soft min-h-10 flex-1" onClick={() => move(d.id, 1)} disabled={i === dests.length - 1} aria-label="Posunout níž">
+                  <button type="button" className="btn-soft min-h-9 flex-1" onClick={() => move(d.id, 1)} disabled={i === dests.length - 1} aria-label="Posunout níž">
                     <ArrowDown className="h-4 w-4" />
                   </button>
                   <button
                     type="button"
-                    className="btn-soft min-h-10 flex-1 text-accent"
+                    className="btn-soft min-h-9 flex-1 text-accent"
                     onClick={() => setDraft((s) => ({ ...s, destinations: s.destinations.filter((x) => x.id !== d.id) }))}
                     disabled={dests.length <= 1}
                     aria-label="Smazat cíl"
@@ -229,6 +210,11 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
             />
             <span className="mt-1 block text-xs text-muted">Přihlas se v Safari, otevři stránku se Šalinkartou, zkopíruj adresu a vlož ji sem.</span>
           </label>
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="text-lg font-bold">Styl cestování</h3>
+          <TravelStyleSlider value={draft.travelStyle} onChange={(s) => setDraft((d) => ({ ...d, travelStyle: s }))} />
         </section>
 
         <section className="space-y-4">

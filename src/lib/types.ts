@@ -51,6 +51,12 @@ export interface Leg {
   stopsCount: number;
   /** nástupiště, ze kterého spoj odjíždí */
   fromPlatform: Platform | null;
+  /** jen u navazujícího spoje: odhad docházky mezi nástupišti při přestupu (min) */
+  transferWalkMin?: number;
+  /** vzdálenost mezi nástupišti při přestupu (m), pokud je známá */
+  transferDistanceM?: number | null;
+  /** čas docházky je oficiální údaj IDS JMK (transfers.txt) */
+  transferOfficial?: boolean;
 }
 
 export interface Connection {

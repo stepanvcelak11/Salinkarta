@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DEFAULT_WEIGHTS } from "./scoring";
 import { URBAN_DETOUR, WALK_SPEED_KMH } from "./geo";
+import { TRAVEL_STYLES } from "./travelStyle";
 
 export const DESTINATION_ICONS = ["home", "work", "school", "station", "shop", "heart", "star", "sport"] as const;
 export type DestinationIcon = (typeof DESTINATION_ICONS)[number];
@@ -48,6 +49,7 @@ export const settingsSchema = z.object({
   detour: z.number().min(1).max(2),
   /** minuty navíc na cestu z budovy ven (připočtou se k chůzi) */
   exitBufferMin: z.number().int().min(0).max(15).default(0),
+  travelStyle: z.enum(TRAVEL_STYLES).default("balanced"),
   locationMode: z.enum(["gps", "simulated"]),
   simulatedPlaceId: z.string(),
   manualStopId: z.string().nullable(),
@@ -69,6 +71,7 @@ export const DEFAULT_SETTINGS: Settings = {
   walkSpeedKmh: WALK_SPEED_KMH,
   detour: URBAN_DETOUR,
   exitBufferMin: 0,
+  travelStyle: "balanced",
   locationMode: "gps",
   simulatedPlaceId: "ceska",
   manualStopId: null,

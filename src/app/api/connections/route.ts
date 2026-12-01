@@ -5,6 +5,7 @@ import { cacheHeaders } from "@/lib/server/cache";
 import { json, latSchema, lonSchema, parseQuery, withTimeout } from "@/lib/server/http";
 import { getNetwork } from "@/lib/server/network";
 import { delayFor, getLineDelays, type LineDelays } from "@/lib/server/vehicles";
+import { TRAVEL_STYLE_PARAMS, TRAVEL_STYLES } from "@/lib/travelStyle";
 import type { ConnectionsResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -18,12 +19,14 @@ const query = z.object({
   speed: z.coerce.number().min(2).max(8).default(4.8),
   detour: z.coerce.number().min(1).max(2).default(1.25),
   at: z.coerce.number().int().positive().optional(),
+  style: z.enum(TRAVEL_STYLES).default("balanced"),
 });
 
 export async function GET(req: Request) {
   const q = parseQuery(req.url, query);
   if (!q.ok) return q.res;
-  const { from, toLat, toLon, limit, speed, detour, at } = q.data;
+  const { from, toLat, toLon, limit, speed, detour, at, style } = q.data;
+  const styleParams = TRAVEL_STYLE_PARAMS[style];
   const nowMs = at ?? Date.now();
   const { index } = await getNetwork();
   const stopIdx = index.byId.get(from);
@@ -37,7 +40,18 @@ export async function GET(req: Request) {
 
   const distance = haversine(fromStop, target);
   const walkOnlyMin = distance <= 700 ? Math.ceil(walkMinutes(distance, speed, detour)) : null;
-  const connections = findConnections(index, from, target, { ...DEFAULT_ROUTE_OPTIONS, nowMs, limit, walkSpeedKmh: speed, detour });
+  const connections = findConnections(index, from, target, {
+    ...DEFAULT_ROUTE_OPTIONS,
+    nowMs,
+    limit,
+    walkSpeedKmh: speed,
+    detour,
+    transferMin: styleParams.transferMin,
+    transferPenaltyMin: styleParams.transferPenaltyMin,
+    transferWalkFactor: styleParams.transferWalkFactor,
+    transferBufferMin: styleParams.transferBufferMin,
+    departuresPerPattern: style === "rush" ? 6 : DEFAULT_ROUTE_OPTIONS.departuresPerPattern,
+  });
 
   const delays = await withTimeout<LineDelays | null>(getLineDelays(), 1500, null);
   for (const c of connections) {

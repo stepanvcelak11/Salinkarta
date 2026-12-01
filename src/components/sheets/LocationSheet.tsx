@@ -51,7 +51,7 @@ export function LocationSheet({ open, onClose, stops, gpsDenied, onUseGps, onSim
           <h3 className="label">Zastávka ze seznamu</h3>
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-            <input className="input pl-9" placeholder="Hledat zastávku…" value={q} onChange={(e) => setQ(e.target.value)} type="search" enterKeyHint="search" />
+            <input className="input pl-9" placeholder="Hledat zastávku…" value={q} onChange={(e) => setQ(e.target.value)} type="text" enterKeyHint="search" />
           </div>
           <ul className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line">
             {filtered.map((s) => (

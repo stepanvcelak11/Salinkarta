@@ -106,3 +106,51 @@ describe("GTFS parser", () => {
     expect(mendlak.modes).toEqual(["trolleybus"]); // noční linky prioritu neovlivňují
   });
 });
+
+describe("styl cestování", () => {
+  const target = { lat: 49.22986, lon: 16.59559 }; // Královo Pole, nádraží
+  const run = (transferMin: number, transferPenaltyMin: number) =>
+    findConnections(idx, "mendlovo-namesti", target, { ...DEFAULT_ROUTE_OPTIONS, nowMs: wedMorning, limit: 8, transferMin, transferPenaltyMin });
+
+  it("„Spěchám“ připustí přestup na 1 minutu, „V pohodě“ nikdy pod 4 minuty", () => {
+    for (const c of run(4, 8)) if (c.transfers) expect(c.legs[1].departure - c.legs[0].arrival).toBeGreaterThanOrEqual(4 * 60_000);
+    for (const c of run(1, 0)) if (c.transfers) expect(c.legs[1].departure - c.legs[0].arrival).toBeGreaterThanOrEqual(60_000);
+  });
+
+  it("„Spěchám“ najde stejně rychlý nebo rychlejší nejlepší příjezd než „V pohodě“", () => {
+    const best = (cs: { arrival: number }[]) => Math.min(...cs.map((c) => c.arrival));
+    expect(best(run(1, 0))).toBeLessThanOrEqual(best(run(4, 8)));
+  });
+
+  it("penalizace přestupu upřednostní přímý spoj, když přestup ušetří málo", async () => {
+    const { selectConnections } = await import("@/lib/network/router");
+    const leg = (line: string, dep: number, arr: number) => ({ line, mode: "tram" as const, night: false, headsign: "x", fromStopId: "a", fromStopName: "a", toStopId: "b", toStopName: "b", departure: dep, arrival: arr, delayMin: null, stopsCount: 1, fromPlatform: null });
+    const t0 = wedMorning;
+    const direct = { id: "d", legs: [leg("1", t0, t0 + 20 * 60_000)], walkToTargetMin: 0, departure: t0, arrival: t0 + 20 * 60_000, transfers: 0 };
+    const transfer = { id: "t", legs: [leg("2", t0, t0 + 8 * 60_000), leg("3", t0 + 9 * 60_000, t0 + 18 * 60_000)], walkToTargetMin: 0, departure: t0, arrival: t0 + 18 * 60_000, transfers: 1 };
+    expect(selectConnections([direct, transfer], 4, 75, 8).map((c) => c.id)).toEqual(["d"]);
+    expect(selectConnections([direct, transfer], 4, 75, 0).map((c) => c.id)).toEqual(["t"]);
+  });
+});
+
+describe("docházka při přestupu", () => {
+  it("oficiální čas IDS JMK má přednost, jinak odhad ze vzdálenosti nástupišť", async () => {
+    const { indexNetwork, transferWalk } = await import("@/lib/network/router");
+    const base = buildFallbackNetwork();
+    const data = {
+      ...base,
+      platforms: [
+        { code: "1", approximate: false, lat: 49.2, lon: 16.6 },
+        { code: "2", approximate: false, lat: 49.2, lon: 16.6001 }, // ~7 m
+        { code: "3", approximate: false, lat: 49.2008, lon: 16.6 }, // ~89 m – přes ulici
+      ],
+      transfers: [0, 2, 4],
+    };
+    const ix = indexNetwork(data);
+    expect(transferWalk(ix, 0, 2)).toMatchObject({ walkMin: 4, official: true });
+    expect(transferWalk(ix, 0, 1).walkMin).toBeLessThanOrEqual(0.5);
+    const far = transferWalk(ix, 1, 2);
+    expect(far.official).toBe(false);
+    expect(far.walkMin).toBeGreaterThan(2); // chůze + semafor
+  });
+});

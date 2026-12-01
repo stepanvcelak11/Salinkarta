@@ -14,7 +14,7 @@ const PlatformMap = dynamic(() => import("./PlatformMap").then((m) => m.Platform
 });
 
 /** Jeden spoj: linka, směr, odjezd, případný přestup, příchod do cíle a štítek „Stíhám to?“. */
-export function ConnectionCard({ connection, walkMin, now, user }: { connection: Connection; walkMin: number; now: number; user: LatLon | null }) {
+export function ConnectionCard({ connection, walkMin, now, user, fastest = false }: { connection: Connection; walkMin: number; now: number; user: LatLon | null; fastest?: boolean }) {
   const [showMap, setShowMap] = useState(false);
   const first = connection.legs[0];
   const platform = first.fromPlatform;
@@ -30,6 +30,8 @@ export function ConnectionCard({ connection, walkMin, now, user }: { connection:
           <div className="flex items-center gap-1 text-sm text-muted">
             <ArrowRight className="h-4 w-4 shrink-0" />
             <span className="truncate font-semibold text-ink">{first.headsign}</span>
+            {fastest && <span className="chip ml-auto shrink-0 bg-accent/10 px-2 py-0.5 text-[10px] text-accent">⚡ nejrychlejší</span>}
+            {!fastest && connection.transfers === 0 && <span className="chip ml-auto shrink-0 bg-card-2 px-2 py-0.5 text-[10px] text-muted">bez přestupu</span>}
           </div>
           <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
             <span className="text-xl font-extrabold tabular-nums">{formatClock(first.departure)}</span>
@@ -47,15 +49,16 @@ export function ConnectionCard({ connection, walkMin, now, user }: { connection:
               {i > 0 && <Repeat className="h-4 w-4 shrink-0 text-muted" aria-label="přestup" />}
               {i === 0 && <span className="w-4" />}
               <LineBadge line={leg.line} mode={leg.mode} night={leg.night} size="sm" />
-              <span className="min-w-0 flex-1 truncate">
+              <span className={`min-w-0 flex-1 ${i === 0 ? "truncate" : ""}`}>
                 {i === 0 ? (
                   <>
                     do <b>{leg.toStopName}</b> ({formatClock(leg.arrival)})
                   </>
                 ) : (
                   <>
-                    přestup {formatClock(leg.departure)}
+                    {formatClock(leg.departure)}
                     {leg.fromPlatform?.code ? ` (nást. ${leg.fromPlatform.code})` : ""} → <b>{leg.toStopName}</b>
+                    <TransferGap leg={leg} minutes={Math.round((leg.departure - connection.legs[i - 1].arrival) / 60_000)} />
                   </>
                 )}
               </span>
@@ -99,6 +102,21 @@ export function ConnectionCard({ connection, walkMin, now, user }: { connection:
         </div>
       )}
     </article>
+  );
+}
+
+function TransferGap({ leg, minutes }: { leg: Connection["legs"][number]; minutes: number }) {
+  const walk = leg.transferWalkMin;
+  const same = leg.transferDistanceM !== null && leg.transferDistanceM !== undefined && leg.transferDistanceM < 15;
+  const tight = walk !== undefined ? minutes < walk + 0.5 : minutes <= 1;
+  const walkText = walk === undefined ? null : same ? "stejné nástupiště" : `chůze ~${Math.max(1, Math.round(walk))} min${leg.transferDistanceM ? ` · ${leg.transferDistanceM} m` : ""}`;
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-1">
+      <span className={`rounded-md px-1.5 text-[11px] font-bold ${tight ? "bg-warn/20 text-warn" : "bg-card text-ink"}`}>
+        {minutes} min na přestup{tight ? " · přeběhni!" : ""}
+      </span>
+      {walkText && <span className="text-[11px] text-muted">{walkText}</span>}
+    </span>
   );
 }
 

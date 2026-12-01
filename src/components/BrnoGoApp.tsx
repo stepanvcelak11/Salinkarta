@@ -145,6 +145,7 @@ export function BrnoGoApp() {
             <p className="text-lg font-extrabold leading-tight tracking-tight">
               {greeting} <span aria-hidden>👋</span>
             </p>
+            <p className="text-xs font-medium capitalize text-muted">{new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", weekday: "long", day: "numeric", month: "long" }).format(now)}</p>
           </div>
           <span className="flex shrink-0 items-center gap-2 rounded-full bg-card-2 px-2.5 py-1 text-sm font-bold tabular-nums">
             {!online && <WifiOff className="h-3.5 w-3.5 text-warn" aria-label="Offline" />}
@@ -194,6 +195,7 @@ export function BrnoGoApp() {
           walkMin={walkMin}
           walkSpeedKmh={settings.walkSpeedKmh}
           detour={settings.detour}
+          style={settings.travelStyle}
           onPick={(d) => {
             setDestination(d);
             setSheet("connections");
@@ -232,6 +234,8 @@ export function BrnoGoApp() {
         walkSpeedKmh={settings.walkSpeedKmh}
         detour={settings.detour}
         onLines={onLines}
+        style={settings.travelStyle}
+        onStyleChange={(s) => update({ travelStyle: s })}
       />
       <NightSheet open={sheet === "night"} onClose={closeSheet} home={home} position={position} stopId={selected?.stop.id ?? null} now={now} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} />
       <ParkingSheet open={sheet === "parking"} onClose={closeSheet} position={position} now={now} />

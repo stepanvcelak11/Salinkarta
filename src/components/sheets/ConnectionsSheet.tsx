@@ -9,6 +9,8 @@ import { BottomSheet } from "../BottomSheet";
 import { ConnectionCard, ConnectionSkeleton } from "../ConnectionCard";
 import { DestinationIcon } from "../DestinationIcon";
 import { SourceNote } from "../SourceNote";
+import { TravelStyleSlider } from "../TravelStyleSlider";
+import type { TravelStyle } from "@/lib/travelStyle";
 
 interface Props {
   open: boolean;
@@ -21,10 +23,12 @@ interface Props {
   walkSpeedKmh: number;
   detour: number;
   onLines: (lines: string[]) => void;
+  style: TravelStyle;
+  onStyleChange: (s: TravelStyle) => void;
 }
 
 /** Nejbližší 3–4 spoje z vybrané zastávky do cíle včetně „Stíhám to?“ a mapy nástupiště. */
-export function ConnectionsSheet({ open, onClose, destination, stop, user, walkMin, now, walkSpeedKmh, detour, onLines }: Props) {
+export function ConnectionsSheet({ open, onClose, destination, stop, user, walkMin, now, walkSpeedKmh, detour, onLines, style, onStyleChange }: Props) {
   const url =
     open && destination && stop
       ? `/api/connections?${new URLSearchParams({
@@ -34,6 +38,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           limit: "4",
           speed: String(walkSpeedKmh),
           detour: String(detour),
+          style,
         })}`
       : null;
   const { data, error, loading, offline, reload } = useApi<ConnectionsResponse>(url, 60_000);
@@ -65,6 +70,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
       }
     >
       <div className="space-y-3" aria-live="polite">
+        <TravelStyleSlider value={style} onChange={onStyleChange} />
         {offline && (
           <p className="flex items-center gap-2 rounded-xl bg-card-2 p-3 text-sm text-muted">
             <WifiOff className="h-4 w-4" /> Offline – zobrazuji naposledy stažené spoje.
@@ -82,7 +88,16 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
             <p className="mt-1 text-muted">{error}</p>
           </div>
         )}
-        {data?.connections.map((c) => <ConnectionCard key={c.id} connection={c} walkMin={walkMin} now={now} user={user} />)}
+        {data?.connections.map((c) => (
+          <ConnectionCard
+            key={c.id}
+            connection={c}
+            walkMin={walkMin}
+            now={now}
+            user={user}
+            fastest={data.connections.length > 1 && c.arrival === Math.min(...data.connections.map((x) => x.arrival))}
+          />
+        ))}
         {data && data.connections.length === 0 && data.message && <p className="card p-4 text-sm text-muted">{data.message}</p>}
         {data && <SourceNote source={data.source} />}
       </div>

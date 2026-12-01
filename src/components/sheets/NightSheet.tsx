@@ -28,9 +28,9 @@ function Countdown({ leaveBy, now }: { leaveBy: number; now: number }) {
   const min = (leaveBy - now) / 60_000;
   if (min <= 0.5) return <span className="text-4xl font-black text-yellow-300">Vyraz hned!</span>;
   return (
-    <span className="flex items-baseline gap-2">
-      <span className="text-base font-semibold text-white/80">Vyraz za</span>
-      <span className="text-5xl font-black tabular-nums">{formatIn(min)}</span>
+    <span className="block">
+      <span className="block text-sm font-semibold text-white/70">Vyraz za</span>
+      <span className={`block font-black tabular-nums leading-none ${min >= 60 ? "text-4xl" : "text-5xl"}`}>{formatIn(min)}</span>
     </span>
   );
 }
