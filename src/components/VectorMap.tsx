@@ -5,7 +5,7 @@ import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { Box, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { buildStyle, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
-import { addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, tilesUrl } from "@/lib/map/runtime";
+import { addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, tilesUrl, webgl } from "@/lib/map/runtime";
 import type { LatLon, Stop } from "@/lib/types";
 
 export type MapLib = typeof import("maplibre-gl");
@@ -89,6 +89,8 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
   const [failed, setFailed] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [tilesProblem, setTilesProblem] = useState(false);
+  /** diagnostika pro případ, že se mapa nevykreslí (text, který jde poslat jako screenshot) */
+  const [diag, setDiag] = useState<string | null>(null);
   const [is3d, setIs3d] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
@@ -110,9 +112,14 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
     let map: MlMap | null = null;
     let cleanupReady: void | (() => void);
     let tileErrors = 0;
+    let lastError = "";
+    let tilesOk = 0;
+    let styleOk = false;
+    let contextLost = false;
     let watchdog = 0;
     setLoading(true);
     setTilesProblem(false);
+    setDiag(null);
     setReady(false);
     loadMapLib()
       .then((lib) => {
@@ -135,7 +142,13 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
         mapRef.current = map;
         map.touchZoomRotate.disableRotation();
         map.addControl(new lib.NavigationControl({ showCompass: false }), "bottom-right");
+        map.getCanvas().addEventListener("webglcontextlost", () => {
+          contextLost = true;
+          lastError = "WebGL kontext ztracen";
+          setTilesProblem(true);
+        });
         map.once("style.load", () => {
+          styleOk = true;
           if (disposed || !map) return;
           add3dBuildings(map, variant);
           if (stops?.length) addStopsLayer(map, stops, variant);
@@ -174,17 +187,35 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           setReady(true);
         });
         map.on("error", (e) => {
-          const msg = String(e?.error?.message ?? e?.error ?? "");
+          const msg = String(e?.error?.message ?? e?.error ?? "neznámá chyba");
           console.warn("[mapa]", msg);
-          if ((e as { sourceId?: string }).sourceId === "pm" || /tiles|Load failed|Failed to fetch|NetworkError/i.test(msg)) tileErrors++;
+          tileErrors++;
+          lastError = msg.slice(0, 160);
         });
-        // hlídač: když se podklad do 12 s nenačte a padají chyby, ukaž to (místo šedé plochy)
+        map.on("data", (e) => {
+          if ((e as { sourceId?: string; tile?: unknown }).sourceId === "pm" && (e as { tile?: unknown }).tile) tilesOk++;
+        });
+        // hlídač: když se do 10 s nevykreslí ani jedna dlaždice, ukaž co se děje (místo šedé plochy)
         watchdog = window.setTimeout(() => {
-          if (!disposed && map && tileErrors > 0 && !map.isSourceLoaded("pm")) setTilesProblem(true);
-        }, 12_000);
-        map.on("sourcedata", (e) => {
-          if (e.sourceId === "pm" && e.isSourceLoaded) setTilesProblem(false);
-        });
+          if (disposed || !map) return;
+          const el = map.getContainer();
+          if (tilesOk === 0 || contextLost) {
+            setTilesProblem(true);
+            setDiag(
+              [
+                `styl: ${styleOk ? "ano" : "ne"}`,
+                `dlaždice: ${tilesOk}`,
+                `chyby: ${tileErrors}`,
+                webgl().version,
+                `plocha ${el.clientWidth}×${el.clientHeight}`,
+                lastError && `poslední: ${lastError}`,
+                navigator.userAgent.match(/OS [\d_]+|Android [\d.]+|Chrome\/\d+|Version\/[\d.]+/g)?.join(" "),
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            );
+          }
+        }, 10_000);
       })
       .catch(() => !disposed && setFailed("Mapu se nepodařilo spustit."));
     return () => {
@@ -229,12 +260,14 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
 
   return (
     <div className={`vector-map relative w-full overflow-hidden bg-card-2 ${className}`}>
-      <div ref={ref} className="absolute inset-0" role={role} aria-label={label} />
+      {/* poloha přímo ve style – CSS MapLibre (načtené později) by třídu .absolute přebilo na relative a mapa by měla výšku 0 */}
+      <div ref={ref} style={{ position: "absolute", inset: 0 }} role={role} aria-label={label} />
       {loading && <div className="pointer-events-none absolute inset-0 animate-pulse bg-card-2" aria-hidden />}
       {tilesProblem && (
         <div className="absolute inset-x-3 top-1/2 z-20 -translate-y-1/2 rounded-2xl bg-card p-3 text-center text-sm shadow-card">
-          <p className="font-semibold">Podklad mapy se nenačetl.</p>
-          <p className="mt-0.5 text-xs text-muted">Zkontroluj připojení k internetu.</p>
+          <p className="font-semibold">Mapa se nevykreslila.</p>
+          <p className="mt-0.5 text-xs text-muted">Zkontroluj připojení, případně pošli screenshot téhle zprávy.</p>
+          {diag && <p className="mt-1.5 break-words rounded-lg bg-card-2 p-1.5 text-left font-mono text-[10px] leading-snug text-muted">{diag}</p>}
           <button type="button" className="btn-soft mx-auto mt-2 min-h-9 px-4 text-sm" onClick={() => setAttempt((a) => a + 1)}>
             <RotateCw className="h-4 w-4" /> Zkusit znovu
           </button>

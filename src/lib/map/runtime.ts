@@ -33,14 +33,26 @@ export function mapVariant(): MapVariant {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "noc" : "den";
 }
 
-export function hasWebGL(): boolean {
+let webglInfo: { ok: boolean; version: string } | null = null;
+
+/**
+ * Umí zařízení WebGL? Zjistí se JEDNOU a zkušební kontext se hned uvolní – iPhone povolí jen
+ * pár WebGL kontextů naráz a každý další by tiše „zabil“ ten nejstarší (mapa by zůstala šedá).
+ */
+export function webgl(): { ok: boolean; version: string } {
+  if (webglInfo) return webglInfo;
   try {
     const c = document.createElement("canvas");
-    return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl")));
+    const gl2 = c.getContext("webgl2");
+    const gl = gl2 ?? c.getContext("webgl");
+    webglInfo = { ok: !!gl, version: gl2 ? "WebGL 2" : gl ? "WebGL 1" : "žádné" };
+    (gl as WebGLRenderingContext | null)?.getExtension("WEBGL_lose_context")?.loseContext();
   } catch {
-    return false;
+    webglInfo = { ok: false, version: "chyba" };
   }
+  return webglInfo;
 }
+export const hasWebGL = () => webgl().ok;
 
 export function primaryMode(modes: Mode[]): Mode {
   return modes.includes("tram") ? "tram" : modes.includes("trolleybus") ? "trolleybus" : "bus";

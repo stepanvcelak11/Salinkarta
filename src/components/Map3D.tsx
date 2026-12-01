@@ -206,7 +206,7 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
   return (
     <div className="space-y-2">
       <div className={`vector-map relative w-full overflow-hidden rounded-2xl bg-card-2 ${className}`}>
-        <div ref={ref} className="absolute inset-0" role="application" aria-label="3D mapa Brna se zastávkami" />
+        <div ref={ref} style={{ position: "absolute", inset: 0 }} role="application" aria-label="3D mapa Brna se zastávkami" />
         {loading && <div className="pointer-events-none absolute inset-0 animate-pulse bg-card-2" aria-hidden />}
         <div className="absolute left-2 top-2 z-10 flex flex-wrap gap-1.5">
           {user && (
