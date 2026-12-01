@@ -141,7 +141,11 @@ export function addLinesLayer(map: MlMap, variant: MapVariant, opts: { opacity?:
   const before = opts.before && map.getLayer(opts.before) ? opts.before : map.getLayer("cisla-popisna") ? "cisla-popisna" : undefined;
   const color = ["match", ["get", "m"], 0, LINE_COLORS.tram, 1, LINE_COLORS.trolleybus, LINE_COLORS.bus] as unknown as string;
   // absolutní adresa: GeoJSON stahuje web worker MapLibre, kde by relativní cesta nefungovala
-  map.addSource("linky", { type: "geojson", data: `${window.location.origin}/map/linky.json`, tolerance: 0.5, filter: ["!", ["has", "s"]] });
+  map.addSource("linky", { type: "geojson", data: `${window.location.origin}/map/linky.json`, tolerance: 0.5 });
+  // druhy dopravy vedle sebe jako koleje: šalina uprostřed, trolejbus a autobus po stranách
+  const W: [number, number][] = [[10, 1.3], [13, 2.2], [16, 3.6], [18, 5]];
+  const width = ["interpolate", ["linear"], ["zoom"], ...W.flat()] as unknown as number;
+  const offset = ["interpolate", ["linear"], ["zoom"], ...W.flatMap(([z, w]) => [z, ["match", ["get", "m"], 0, 0, 1, w + 0.4, -(w + 0.4)]])] as unknown as number;
   map.addLayer(
     {
       id: "linky-lem",
@@ -149,7 +153,7 @@ export function addLinesLayer(map: MlMap, variant: MapVariant, opts: { opacity?:
       source: "linky",
       minzoom: 9,
       layout: { "line-cap": "round", "line-join": "round", "line-sort-key": ["-", 2, ["get", "m"]] },
-      paint: { "line-color": P.textHalo, "line-opacity": 0.85 * op, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2.4, 13, 4, 16, 7] },
+      paint: { "line-color": P.textHalo, "line-opacity": 0.7 * op, "line-width": ["interpolate", ["linear"], ["zoom"], ...W.flatMap(([z, w]) => [z, w + 1.6])] as unknown as number, "line-offset": offset },
     },
     before,
   );
@@ -164,9 +168,8 @@ export function addLinesLayer(map: MlMap, variant: MapVariant, opts: { opacity?:
         "line-color": color,
         // výraz se zoomem musí být navrchu (MapLibre nedovolí interpolate vnořený do násobení)
         "line-opacity": ["interpolate", ["linear"], ["zoom"], 10, 0.95 * op, 16, 0.8 * op],
-        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.2, 13, 2.2, 16, 4],
-        // šaliny, trolejbusy a autobusy na stejné ulici kousek vedle sebe
-        "line-offset": ["interpolate", ["linear"], ["zoom"], 12, 0, 16, ["match", ["get", "m"], 0, 0, 1, 3.5, -3.5]] as unknown as number,
+        "line-width": width,
+        "line-offset": offset,
       },
     },
     before,
@@ -178,8 +181,17 @@ export function addLinesLayer(map: MlMap, variant: MapVariant, opts: { opacity?:
         type: "symbol",
         source: "linky",
         minzoom: 14.5,
-        layout: { "symbol-placement": "line", "symbol-spacing": 320, "text-field": ["get", "l"], "text-font": FONT_B, "text-size": 10.5, "text-max-angle": 30, "text-padding": 6 },
-        paint: { "text-color": color, "text-halo-color": P.textHalo, "text-halo-width": 2 },
+        layout: {
+          "symbol-placement": "line",
+          "symbol-spacing": 260,
+          "text-field": ["get", "l"],
+          "text-font": FONT_B,
+          "text-size": ["interpolate", ["linear"], ["zoom"], 14.5, 10.5, 17, 13, 19, 15],
+          "text-max-angle": 30,
+          "text-padding": 4,
+          "text-offset": ["match", ["get", "m"], 0, ["literal", [0, 0]], 1, ["literal", [0, 0.9]], ["literal", [0, -0.9]]],
+        },
+        paint: { "text-color": color, "text-halo-color": P.textHalo, "text-halo-width": 2.2 },
       },
       before,
     );

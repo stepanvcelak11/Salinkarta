@@ -51,7 +51,7 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
           if (path.length < 2) return;
           const color = leg.night ? NIGHT_COLOR : MODE_COLOR[leg.mode];
           jobs.push({ list: rides, i: rides.length, profile: profileFor(leg.mode), pts: path });
-          rides.push(line(path, { color }));
+          rides.push(line(path, { color, line: leg.line }));
           path.slice(1, -1).forEach((p) => stopsOnRoute.push({ type: "Feature", properties: { color, name: p.name }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }));
           pill(leg.fromPlatform ?? path[0], `${leg.line}${leg.fromPlatform?.code ? ` · ${leg.fromPlatform.code}` : ""}  ${hhmm(leg.departure)}`, color);
           const prev = connection.legs[i - 1];
@@ -69,6 +69,13 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
         map.addLayer({ id: "pesky", type: "line", source: "pesky", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": variant === "noc" ? "#9aa5b1" : "#5b6573", "line-width": 4.5, "line-dasharray": [0.01, 1.9] } }, map.getLayer("ja-halo") ? "ja-halo" : undefined);
         map.addLayer({ id: "jizda-halo", type: "line", source: "jizda", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": halo, "line-width": 9, "line-opacity": 0.9 } });
         map.addLayer({ id: "jizda", type: "line", source: "jizda", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": 5 } });
+        map.addLayer({
+          id: "jizda-cislo",
+          type: "symbol",
+          source: "jizda",
+          layout: { "symbol-placement": "line", "symbol-spacing": 180, "text-field": ["get", "line"], "text-font": ["Noto Sans Medium"], "text-size": 13, "text-keep-upright": true, "text-padding": 2 },
+          paint: { "text-color": "#fff", "text-halo-color": ["get", "color"], "text-halo-width": 3 },
+        });
         map.addLayer({ id: "pruj", type: "circle", source: "pruj", paint: { "circle-radius": 3.5, "circle-color": "#fff", "circle-stroke-color": ["get", "color"], "circle-stroke-width": 2 } });
         map.addLayer({
           id: "pruj-nazvy",

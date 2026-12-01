@@ -14,7 +14,7 @@ const data = JSON.parse(readFileSync("data/network.gtfs.json", "utf8")) as Netwo
 const r5 = (n: number) => Math.round(n * 1e5) / 1e5;
 const key = (p: LatLon) => `${r5(p.lat).toFixed(5)},${r5(p.lon).toFixed(5)}`;
 
-interface Seg { profile: Profile; mode: Mode; a: LatLon; b: LatLon; lines: Set<string> }
+interface Seg { profile: Profile; mode: Mode; a: LatLon; b: LatLon; lines: Set<string>; sa: number; sb: number }
 const segs = new Map<string, Seg>();
 for (const pat of data.patterns) {
   if (pat.night) continue;
@@ -26,7 +26,7 @@ for (const pat of data.patterns) {
   for (let i = 1; i < pts.length; i++) {
     const k = `${profile}|${pat.mode}|${key(pts[i - 1])}|${key(pts[i])}`;
     let s = segs.get(k);
-    if (!s) segs.set(k, (s = { profile, mode: pat.mode, a: pts[i - 1], b: pts[i], lines: new Set() }));
+    if (!s) segs.set(k, (s = { profile, mode: pat.mode, a: pts[i - 1], b: pts[i], lines: new Set(), sa: pat.stops[i - 1], sb: pat.stops[i] }));
     s.lines.add(pat.line);
   }
 }
@@ -59,7 +59,9 @@ function simplify(p: LatLon[], tol: number): LatLon[] {
 (async () => {
   const list = [...segs.entries()];
   const pairs: Record<string, [number, number][]> = {};
-  const features: GeoJSON.Feature[] = [];
+  /** pro mapu: jeden úsek na dvojici stanic a druh dopravy (oba směry dohromady) */
+  const merged = new Map<string, { m: number; lines: Set<string>; coords: [number, number][] | null }>();
+  const mergeKey = (s: Seg) => `${s.mode}|${Math.min(s.sa, s.sb)}|${Math.max(s.sa, s.sb)}`;
   let done = 0, ok = 0;
   const t0 = Date.now();
   const worker = async () => {
@@ -74,14 +76,27 @@ function simplify(p: LatLon[], tol: number): LatLon[] {
         ok++;
         const simple = simplify(path, 1.5).map((p) => [r5(p.lat), r5(p.lon)] as [number, number]);
         pairs[`${s.profile}|${key(s.a)}|${key(s.b)}`] = simple;
-        features.push({ type: "Feature", properties: { m: s.mode === "tram" ? 0 : s.mode === "trolleybus" ? 1 : 2, l: [...s.lines].sort((x, y) => x.localeCompare(y, "cs", { numeric: true })).join(" ") }, geometry: { type: "LineString", coordinates: simple.map(([lat, lon]) => [lon, lat]) } });
-      } else {
-        features.push({ type: "Feature", properties: { m: s.mode === "tram" ? 0 : s.mode === "trolleybus" ? 1 : 2, l: [...s.lines].join(" "), s: 1 }, geometry: { type: "LineString", coordinates: [[r5(s.a.lon), r5(s.a.lat)], [r5(s.b.lon), r5(s.b.lat)]] } });
       }
+      const mk = mergeKey(s);
+      let mg = merged.get(mk);
+      if (!mg) merged.set(mk, (mg = { m: s.mode === "tram" ? 0 : s.mode === "trolleybus" ? 1 : 2, lines: new Set(), coords: null }));
+      s.lines.forEach((l) => mg!.lines.add(l));
+      if (path && !mg.coords) mg.coords = simplify(path, 1.5).map((p) => [r5(p.lon), r5(p.lat)] as [number, number]);
       if (done % 250 === 0) console.log(`${done}/${segs.size} ok ${ok} · ${Math.round((Date.now() - t0) / 1000)} s`);
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
+  const features: GeoJSON.Feature[] = [];
+  for (const mg of merged.values()) {
+    if (!mg.coords || mg.coords.length < 2) continue; // úsek, který nejde po síti, do mapy nekreslíme
+    // jednotný směr (na „východ“, u svislých na „sever“): odsazení druhů dopravy vedle sebe
+    // pak drží stranu po celé ulici
+    const [x0, y0] = mg.coords[0];
+    const [x1, y1] = mg.coords[mg.coords.length - 1];
+    const dx = (x1 - x0) * Math.cos((y0 * Math.PI) / 180), dy = y1 - y0;
+    if (dx < 0 || (Math.abs(dx) < 1e-9 && dy < 0)) mg.coords.reverse();
+    features.push({ type: "Feature", properties: { m: mg.m, l: [...mg.lines].sort((x, y) => x.localeCompare(y, "cs", { numeric: true })).join(" · ") }, geometry: { type: "LineString", coordinates: mg.coords } });
+  }
   writeFileSync("data/line-geometry.json", JSON.stringify({ generatedAt: new Date().toISOString(), pairs }));
   writeFileSync("public/map/linky.json", JSON.stringify({ type: "FeatureCollection", features }));
   console.log(`hotovo: ${ok}/${segs.size} úseků po síti, ${Math.round((Date.now() - t0) / 1000)} s`);

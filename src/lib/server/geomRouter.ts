@@ -127,7 +127,7 @@ async function loadTile(x: number, y: number): Promise<TileLine[]> {
 
 // ---- profily ----------------------------------------------------------------------------
 /** cenový násobek délky; null = po tomhle se nejde/nejede */
-function costFactor(profile: Profile, kind: string, detail: string): number | null {
+function costFactor(profile: Profile, kind: string, detail: string, relaxed = false): number | null {
   if (profile === "tram") return kind === "rail" && detail === "tram" ? 1 : null;
   if (profile === "road") {
     if (kind === "major_road" || kind === "highway") return 1;
@@ -136,10 +136,12 @@ function costFactor(profile: Profile, kind: string, detail: string): number | nu
     return null;
   }
   // chůze
-  if (kind === "highway" || kind === "rail" || kind === "ferry" || kind === "aerialway") return null;
+  if (kind === "rail" || kind === "ferry" || kind === "aerialway") return null;
+  // dálnice a rychlostní silnice jen v nouzi (záložní pokus) a draze – lepší než přímka přes domy
+  if (kind === "highway") return relaxed && detail !== "motorway" ? 3 : null;
   if (kind === "path") return detail === "steps" ? 1.35 : detail === "track" ? 1.1 : 1;
   if (kind === "minor_road") return 1.05;
-  if (kind === "major_road") return detail === "trunk" || detail === "motorway" ? null : 1.25;
+  if (kind === "major_road") return detail === "trunk" || detail === "motorway" ? (relaxed ? 2.5 : null) : 1.25;
   if (kind === "other") return detail === "platform" ? 1 : 1.05;
   return null;
 }
@@ -151,7 +153,7 @@ interface Graph {
   adj: { to: number; w: number }[][];
 }
 
-function buildGraph(lines: TileLine[], profile: Profile, lat0: number, lon0: number): Graph & { segs: [number, number, number][] } {
+function buildGraph(lines: TileLine[], profile: Profile, lat0: number, lon0: number, relaxed = false): Graph & { segs: [number, number, number][] } {
   const kx = M * Math.cos((lat0 * Math.PI) / 180);
   const xy: number[] = [];
   const adj: { to: number; w: number }[][] = [];
@@ -176,7 +178,7 @@ function buildGraph(lines: TileLine[], profile: Profile, lat0: number, lon0: num
     return id;
   };
   for (const ln of lines) {
-    const f = costFactor(profile, ln.kind, ln.detail);
+    const f = costFactor(profile, ln.kind, ln.detail, relaxed);
     if (f === null) continue;
     let prev = node(ln.pts[0][0], ln.pts[0][1]);
     for (let i = 1; i < ln.pts.length; i++) {
@@ -313,34 +315,78 @@ export async function routePair(profile: Profile, a: LatLon, b: LatLon, opts: { 
   const straight = Math.hypot((b.lon - a.lon) * kx, (b.lat - a.lat) * M);
   if (straight < 3) return [a, b];
   if (straight > (opts.maxM ?? 6000)) return null;
-  // výřez dlaždic: obálka obou bodů + okraj (objížďky)
-  const margin = Math.min(opts.maxTiles ? 1500 : 600, 150 + straight * 0.4);
-  const dLat = margin / M, dLon = margin / kx;
-  const x0 = lon2tile(Math.min(a.lon, b.lon) - dLon), x1 = lon2tile(Math.max(a.lon, b.lon) + dLon);
-  const y0 = lat2tile(Math.max(a.lat, b.lat) + dLat), y1 = lat2tile(Math.min(a.lat, b.lat) - dLat);
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) > (opts.maxTiles ?? 36)) return null;
-  const tiles: Promise<TileLine[]>[] = [];
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) tiles.push(loadTile(x, y));
-  const lines = (await Promise.all(tiles)).flat();
-  const g = buildGraph(lines, profile, a.lat, a.lon);
-  const ax = 0, ay = 0, bx = (b.lon - a.lon) * kx, by = (b.lat - a.lat) * M;
-  const s = snap(g, ax, ay, SNAP_M[profile]);
-  const t = snap(g, bx, by, SNAP_M[profile]);
+  const big = !!opts.maxTiles;
+  // 1. běžně; 2. větší výřez (objížďka přes podchod, lávku…); 3. u chůze v nouzi i podél velké silnice
+  const attempts: { margin: number; relaxed: boolean }[] = [
+    { margin: Math.min(big ? 1500 : 600, 150 + straight * 0.4), relaxed: false },
+    { margin: Math.min(big ? 2500 : 1200, 400 + straight * 0.8), relaxed: false },
+  ];
+  if (profile === "walk") attempts.push({ margin: Math.min(1200, 400 + straight * 0.8), relaxed: true });
   let result: LatLon[] | null = null;
-  if (s !== null && t !== null) {
-    const ids = astar(g, s, t);
-    if (ids) {
-      const pts = ids.map((i) => ({ lat: a.lat + g.xy[2 * i + 1] / M, lon: a.lon + g.xy[2 * i] / kx }));
-      let len = 0;
-      for (let i = 1; i < pts.length; i++) len += Math.hypot((pts[i].lon - pts[i - 1].lon) * kx, (pts[i].lat - pts[i - 1].lat) * M);
-      // nesmyslná objížďka = spíš díra v datech → raději přímka
-      const limit = profile === "walk" ? 2.6 : 3.2;
-      if (len <= straight * limit + 120) result = [a, ...pts.slice(1, -1), b];
-    }
+  for (const at of attempts) {
+    result = await attempt(profile, a, b, straight, kx, at.margin, at.relaxed, opts.maxTiles ?? 64);
+    if (result) break;
   }
   pairCache.set(key, result);
   if (pairCache.size > 5000) pairCache.delete(pairCache.keys().next().value!);
   return result;
+}
+
+async function attempt(profile: Profile, a: LatLon, b: LatLon, straight: number, kx: number, margin: number, relaxed: boolean, maxTiles: number): Promise<LatLon[] | null> {
+  const dLat = margin / M, dLon = margin / kx;
+  const x0 = lon2tile(Math.min(a.lon, b.lon) - dLon), x1 = lon2tile(Math.max(a.lon, b.lon) + dLon);
+  const y0 = lat2tile(Math.max(a.lat, b.lat) + dLat), y1 = lat2tile(Math.min(a.lat, b.lat) - dLat);
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > maxTiles) return null;
+  const tiles: Promise<TileLine[]>[] = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) tiles.push(loadTile(x, y));
+  const lines = (await Promise.all(tiles)).flat();
+  const g = buildGraph(lines, profile, a.lat, a.lon, relaxed);
+  const bx = (b.lon - a.lon) * kx, by = (b.lat - a.lat) * M;
+  const s = snap(g, 0, 0, SNAP_M[profile]);
+  const t = snap(g, bx, by, SNAP_M[profile]);
+  if (s === null || t === null) return null;
+  let ids = astar(g, s, t);
+  let tail: "a" | "b" | null = null;
+  if (!ids) {
+    // cíl (nebo start) leží na odtrženém kousku sítě (dvůr, park bez zmapovaného vstupu):
+    // dojít po síti co nejblíž a jen zbytek (max ~150 m) vzdušnou čarou
+    const reach = (from: number) => {
+      const seen = new Set([from]);
+      const st = [from];
+      while (st.length) {
+        const u = st.pop()!;
+        for (const { to } of g.adj[u]) if (!seen.has(to)) (seen.add(to), st.push(to));
+      }
+      return seen;
+    };
+    const nearest = (set: Set<number>, x: number, y: number) => {
+      let best = -1, bd = Infinity;
+      for (const i of set) {
+        const d = Math.hypot(g.xy[2 * i] - x, g.xy[2 * i + 1] - y);
+        if (d < bd) (bd = d), (best = i);
+      }
+      return { best, bd };
+    };
+    const fromS = nearest(reach(s), bx, by);
+    const fromT = nearest(reach(t), 0, 0);
+    if (fromS.bd <= fromT.bd && fromS.bd <= 150) {
+      ids = astar(g, s, fromS.best);
+      tail = "b";
+    } else if (fromT.bd <= 150) {
+      ids = astar(g, fromT.best, t);
+      tail = "a";
+    }
+  }
+  if (!ids) return null;
+  const pts = ids.map((i) => ({ lat: a.lat + g.xy[2 * i + 1] / M, lon: a.lon + g.xy[2 * i] / kx }));
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) len += Math.hypot((pts[i].lon - pts[i - 1].lon) * kx, (pts[i].lat - pts[i - 1].lat) * M);
+  // nesmyslná objížďka = spíš díra v datech → raději přímka
+  const limit = profile === "walk" ? 3 : 3.2;
+  if (len > straight * limit + 200) return null;
+  if (tail === "b") return [a, ...pts.slice(1), b];
+  if (tail === "a") return [a, ...pts.slice(0, -1), b];
+  return [a, ...pts.slice(1, -1), b];
 }
 
 /** Celá trasa přes více bodů (zastávky jízdy, nebo začátek–konec chůze). */
