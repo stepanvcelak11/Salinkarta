@@ -95,58 +95,88 @@ function Defs() {
 }
 
 /**
- * Šalina – nízkopodlažní článková tramvaj (inspirace Škoda 13T): oblé čelo, měchy mezi články,
- * dvoukřídlé dveře, střešní skříně a polopantograf na troleji (trolej v y = −30).
+ * Šalina – Škoda 13T (brněnská „Elektra“): 5 článků, 31 m, jednosměrná, čelo Porsche Design,
+ * 4 dvoukřídlé dveře v nízkopodlažních článcích + 2 jednokřídlé na koncích. Podvozky pod 1., 3.
+ * a 5. článkem jsou zakryté – z kol je vidět jen spodní okraj pod zakrytováním.
+ * Polopantograf na prostředním článku (trolej v y = −30). Vůz jede doprava (čelo vpravo).
  */
 function Tram() {
-  const doors: [number, number][] = [[30, 50], [112, 132], [196, 216], [258, 274]];
+  // články [od, do] – 1 a 5 s podvozkem, 2 a 4 krátké zavěšené, 3 s podvozkem
+  const sec: [number, number][] = [[4, 66], [70, 112], [116, 184], [188, 230], [234, 297]];
+  const doors: [number, number, boolean][] = [
+    [9, 20, false], // jednokřídlé vzadu
+    [82, 100, true],
+    [120, 138, true],
+    [162, 180, true],
+    [200, 218, true],
+    [262, 273, false], // jednokřídlé za kabinou
+  ];
+  const bogies = [28, 46, 141, 159, 245, 263];
   return (
     <svg viewBox="0 -30 300 100" className="h-full w-full overflow-visible" aria-hidden>
       <Defs />
-      {/* polopantograf */}
+      {/* polopantograf na 3. článku */}
       <g stroke={METAL} strokeWidth="1.6" strokeLinecap="round" fill="none">
-        <path d="M150 -5 L166 -17 L152 -28" />
-        <path d="M144 -29 H160" strokeWidth="2.2" />
-        <path d="M146 -5 H158" strokeWidth="2.6" />
+        <path d="M142 -4 L162 -16 L150 -28" />
+        <path d="M141 -29 H159" strokeWidth="2.2" />
+        <path d="M138 -4 H156" strokeWidth="2.6" />
       </g>
-      <circle cx="152" cy="-29.5" r="2.4" className="splash-spark" fill="#ffe27a" />
-      {/* střešní skříně */}
-      <rect x="58" y="-5" width="34" height="6" rx="2.5" fill="#d9d3c6" />
-      <rect x="136" y="-5" width="34" height="6" rx="2.5" fill="#d9d3c6" />
-      <rect x="222" y="-5" width="28" height="6" rx="2.5" fill="#d9d3c6" />
-      {/* podvozky s koly (nízká podlaha – kola z části zakrytá) */}
-      <Wheel x={22} y={63} r={6} />
-      <Wheel x={70} y={63} r={6} />
-      <Wheel x={150} y={63} r={6} />
-      <Wheel x={228} y={63} r={6} />
-      <Wheel x={276} y={63} r={6} />
-      {/* skříň: tři články */}
-      <path d="M4 6 Q4 0 10 0 H96 V60 H4 Z" fill="url(#sk-body)" />
-      <rect x="102" y="0" width="80" height="60" fill="url(#sk-body)" />
-      <path d="M188 0 H272 Q285 0 290 9 L296 28 Q298 38 297 48 L296 60 H188 Z" fill="url(#sk-body)" />
-      {/* měchy */}
-      <rect x="96" y="3" width="6" height="55" fill="#4a4f55" />
-      <rect x="182" y="3" width="6" height="55" fill="#4a4f55" />
-      <path d="M97.5 3v55M100.5 3v55M183.5 3v55M186.5 3v55" stroke="#2f3337" strokeWidth="0.6" />
-      {/* červená spodní část + čelo */}
-      <path d="M4 42 H96 V60 H4 Z M102 42 H182 V60 H102 Z M188 42 H297 L296 60 H188 Z" fill="url(#sk-red)" />
-      <path d="M276 0 Q285 0 290 9 L296 28 Q298 38 297 48 L280 48 Z" fill="url(#sk-red)" opacity="0.95" />
-      {/* okna, čelní sklo, dveře */}
-      <WindowBand x0={8} x1={94} y={9} h={24} doors={doors} />
-      <WindowBand x0={106} x1={180} y={9} h={24} doors={doors} />
-      <WindowBand x0={192} x1={254} y={9} h={24} doors={doors} />
-      <path d="M277 6 Q284 6 288 12 L294 30 L278 30 Z" fill="url(#sk-glass)" />
-      <path d="M280 9 L284 9 L288 22" stroke="#9fc3da" strokeWidth="0.9" opacity="0.6" fill="none" />
-      {doors.map(([d0, d1]) => (
-        <Door key={d0} x={d0} y0={7} y1={58} w={d1 - d0} />
+      <circle cx="150" cy="-29.5" r="2.4" className="splash-spark" fill="#ffe27a" />
+      {/* střešní kapotáž (klimatizace, měniče) */}
+      <path d="M10 1 Q12 -4 18 -4 H58 Q62 -4 63 1 Z" fill="#dcd6ca" />
+      <path d="M120 1 Q122 -5 128 -5 H176 Q181 -5 182 1 Z" fill="#dcd6ca" />
+      <path d="M238 1 Q240 -4 246 -4 H268 Q272 -4 273 1 Z" fill="#dcd6ca" />
+      {/* kola – jen spodní okraje pod zakrytováním */}
+      {bogies.map((x) => (
+        <Wheel key={x} x={x} y={64.5} r={5.5} />
       ))}
-      <Led x={244} y={1.5} w={30} text="1 Ečerova" />
-      {/* světla a sukně */}
-      <ellipse cx="293.5" cy="52" rx="2.4" ry="1.6" fill="#fff6d0" />
-      <rect x="4" y="50" width="2.5" height="4" rx="1" fill="#ff5a4f" />
-      <rect x="4" y="58" width="293" height="2.5" fill="#2a2e33" opacity="0.55" />
+      {/* skříně článků */}
+      {sec.map(([x0, x1], i) =>
+        i === 4 ? (
+          <path key={i} d={`M${x0} 0 H272 Q284 0 290 8 Q297 20 297.5 34 Q298 46 296 58 L295 66 H${x0} Z`} fill="url(#sk-body)" />
+        ) : (
+          <path key={i} d={i === 0 ? `M${x0} 6 Q${x0} 0 ${x0 + 6} 0 H${x1} V66 H${x0} Z` : `M${x0} 0 H${x1} V${i % 2 ? 62 : 66} H${x0} Z`} fill="url(#sk-body)" />
+        ),
+      )}
+      {/* měchy mezi články */}
+      {[66, 112, 184, 230].map((x) => (
+        <g key={x}>
+          <rect x={x} y="3" width="4" height="57" fill="#43484e" />
+          <path d={`M${x + 1.3} 3v57M${x + 2.7} 3v57`} stroke="#2c3034" strokeWidth="0.5" />
+        </g>
+      ))}
+      {/* červený spodek (u podvozků až ke kolejím – zakrytování) */}
+      {sec.map(([x0, x1], i) => (
+        <rect key={`r${i}`} x={x0} y="44" width={x1 - x0 - (i === 4 ? 3 : 0)} height={i % 2 ? 18 : 22} fill="url(#sk-red)" />
+      ))}
+      <rect x="4" y="62" width="292" height="1" fill="#000" opacity="0.18" />
+      {/* čelo Porsche Design: červená maska, velké zakřivené čelní sklo */}
+      <path d="M276 0 Q285 0 290 8 Q297 20 297.5 34 Q298 46 296 58 L295 66 H282 L280 0 Z" fill="url(#sk-red)" />
+      <path d="M278 4 Q286 4 290 11 Q295 21 295.5 34 L280 34 Z" fill="url(#sk-glass)" />
+      <path d="M283 7 Q288 10 291 20" stroke="#a9cbe0" strokeWidth="0.9" opacity="0.55" fill="none" />
+      {/* okenní pásy (mimo dveře) */}
+      {sec.map(([x0, x1], i) => (
+        <WindowBand key={`w${i}`} x0={x0 + 3} x1={(i === 4 ? 258 : x1) - 2} y={9} h={24} doors={doors.map(([d0, d1]) => [d0, d1] as [number, number])} pitch={20} />
+      ))}
+      {doors.map(([d0, d1, dbl]) =>
+        dbl ? <Door key={d0} x={d0} y0={6} y1={i62(d0)} w={d1 - d0} /> : (
+          <g key={d0}>
+            <rect x={d0} y="6" width={d1 - d0} height={i62(d0) - 6} rx="1.5" fill={METAL} />
+            <rect x={d0 + 1.5} y="8" width={d1 - d0 - 3} height="30" rx="1" fill="url(#sk-glass)" />
+          </g>
+        ),
+      )}
+      <Led x={244} y={1.2} w={30} text="1 Ečerova" />
+      {/* světla */}
+      <ellipse cx="294" cy="52" rx="2.6" ry="1.5" fill="#fff6d0" />
+      <rect x="4" y="50" width="2.4" height="5" rx="1" fill="#ff5a4f" />
     </svg>
   );
+}
+
+/** Spodní hrana dveří: u zavěšených článků (bez podvozku) je skříň kratší. */
+function i62(x: number) {
+  return (x > 70 && x < 112) || (x > 188 && x < 230) ? 61 : 64;
 }
 
 /** Trolejbus (12 m, inspirace Škoda 27Tr): dvě tyče vlečené dozadu na dvě troleje (y = −30 a −24). */
