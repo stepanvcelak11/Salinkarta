@@ -302,7 +302,7 @@ export function BrnoGoApp() {
         </button>
       </main>
 
-      <BottomBar onOpen={(s) => setSheet(s)} />
+      <BottomBar items={settings.dock} onOpen={(s) => setSheet(s === "map" ? "searchMap" : s)} />
 
       <ConnectionsSheet
         open={sheet === "connections"}

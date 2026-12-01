@@ -38,6 +38,12 @@ export type SalinkartaPass = z.infer<typeof passSchema>;
 
 export const DEFAULT_PASS: SalinkartaPass = { validTo: null, label: "", carrier: "", url: "" };
 
+/** Nástroje, které si lze dát do spodní lišty (Nastavení je v ní vždy). */
+export const DOCK_ITEMS = ["ticket", "rescue", "parking", "traffic", "night", "disruptions", "map", "brno3d"] as const;
+export type DockItem = (typeof DOCK_ITEMS)[number];
+export const DOCK_MAX = 4;
+export const DEFAULT_DOCK: DockItem[] = ["parking", "traffic", "rescue", "ticket"];
+
 export const settingsSchema = z.object({
   version: z.literal(1),
   destinations: z.array(destinationSchema).max(8),
@@ -56,6 +62,8 @@ export const settingsSchema = z.object({
   simulatedPlaceId: z.string(),
   manualStopId: z.string().nullable(),
   pass: passSchema.default(DEFAULT_PASS),
+  /** co je ve spodní liště (pořadí zleva) */
+  dock: z.array(z.enum(DOCK_ITEMS)).max(DOCK_MAX).default(DEFAULT_DOCK),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
@@ -78,6 +86,7 @@ export const DEFAULT_SETTINGS: Settings = {
   simulatedPlaceId: "ceska",
   manualStopId: null,
   pass: { ...DEFAULT_PASS },
+  dock: [...DEFAULT_DOCK],
 };
 
 export const SETTINGS_KEY = "brnogo.settings.v1";

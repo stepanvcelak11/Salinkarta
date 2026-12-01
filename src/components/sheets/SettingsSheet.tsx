@@ -1,12 +1,14 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, Gauge, LayoutGrid, MapPin, Minus, Navigation, Plus, RotateCcw, Save, Star, Ticket, Trash2, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useApi } from "@/hooks/useApi";
 import { PRESET_TARGETS, SIMULATED_PLACES } from "@/lib/places";
-import { DEFAULT_SETTINGS, DESTINATION_ICONS, settingsSchema, type Destination, type Settings } from "@/lib/settings";
+import { DEFAULT_SETTINGS, DESTINATION_ICONS, DOCK_ITEMS, DOCK_MAX, settingsSchema, type Destination, type DockItem, type Settings } from "@/lib/settings";
+import { TRAVEL_STYLE_PARAMS } from "@/lib/travelStyle";
 import type { LatLon, Stop } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
+import { DOCK_META } from "../BottomBar";
 import { DestinationIcon, ICON_LABELS } from "../DestinationIcon";
 import { PlacePicker } from "../PlacePicker";
 import { TravelStyleSlider } from "../TravelStyleSlider";
@@ -40,16 +42,41 @@ function NumberField({ label, value, step, min, max, suffix, onChange }: { label
   );
 }
 
+type SectionId = "cile" | "lista" | "salinkarta" | "cestovani" | "zastavky" | "poloha";
+
+function Section({ id, open, onToggle, Icon, title, summary, children }: { id: SectionId; open: boolean; onToggle: (id: SectionId) => void; Icon: typeof Star; title: string; summary: string; children: ReactNode }) {
+  return (
+    <section id={id} className="card scroll-mt-2 overflow-hidden p-0">
+      <button type="button" onClick={() => onToggle(id)} aria-expanded={open} className="flex w-full items-center gap-3 p-3.5 text-left transition active:bg-card-2">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
+          <Icon className="h-5 w-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-bold">{title}</span>
+          <span className="block truncate text-xs text-muted">{summary}</span>
+        </span>
+        <ChevronDown className={`h-5 w-5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className="space-y-4 border-t border-line/70 p-3.5">{children}</div>}
+    </section>
+  );
+}
+
 /** Nastavení: oblíbené cíle, koeficienty dopravy, chůze a výchozí poloha (uloženo v localStorage). */
 export function SettingsSheet({ open, onClose, settings, onSave, stops, position, focusSection }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
   const status = useApi<Status>(open ? "/api/status" : null);
+  const [openSec, setOpenSec] = useState<SectionId | null>(null);
+  const [editDest, setEditDest] = useState<string | null>(null);
+  const toggle = (id: SectionId) => setOpenSec((c) => (c === id ? null : id));
 
   useEffect(() => {
     if (open) {
       setDraft(structuredClone(settings));
       setError(null);
+      setEditDest(null);
+      setOpenSec((focusSection as SectionId | null) ?? null);
     }
   }, [open, settings]);
 
@@ -75,11 +102,26 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
 
   const add = () => {
     const p = PRESET_TARGETS[0];
+    const id = `d${Date.now().toString(36)}`;
+    setEditDest(id);
     setDraft((d) => ({
       ...d,
-      destinations: [...d.destinations, { id: `d${Date.now().toString(36)}`, label: "Nový cíl", icon: "star", role: "other", placeName: p.name, lat: p.lat, lon: p.lon, priority: d.destinations.length, stops: [] }],
+      destinations: [...d.destinations, { id, label: "Nový cíl", icon: "star", role: "other", placeName: p.name, lat: p.lat, lon: p.lon, priority: d.destinations.length, stops: [] }],
     }));
   };
+
+  const dock = draft.dock;
+  const toggleDock = (it: DockItem) =>
+    setDraft((d) => ({ ...d, dock: d.dock.includes(it) ? d.dock.filter((x) => x !== it) : d.dock.length < DOCK_MAX ? [...d.dock, it] : d.dock }));
+  const moveDock = (it: DockItem, dir: -1 | 1) =>
+    setDraft((d) => {
+      const list = [...d.dock];
+      const i = list.indexOf(it);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= list.length) return d;
+      [list[i], list[j]] = [list[j], list[i]];
+      return { ...d, dock: list };
+    });
 
   const save = () => {
     const parsed = settingsSchema.safeParse(draft);
@@ -107,14 +149,28 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
         </div>
       }
     >
-      <div className="space-y-6">
+      <div className="space-y-2.5">
         {error && <p className="rounded-xl bg-accent/10 p-3 text-sm font-semibold text-accent">{error}</p>}
 
-        <section>
-          <h3 className="mb-2 text-lg font-bold">Oblíbené cíle</h3>
-          <div className="space-y-3">
-            {dests.map((d, i) => (
-              <div key={d.id} className="card space-y-3 p-3.5">
+        <Section id="cile" open={openSec === "cile"} onToggle={toggle} Icon={Star} title="Oblíbené cíle" summary={dests.map((d) => d.label).join(" · ") || "Žádné cíle"}>
+          <div className="space-y-2">
+            {dests.map((d, i) =>
+              editDest !== d.id ? (
+                <button key={d.id} type="button" onClick={() => setEditDest(d.id)} className="flex w-full items-center gap-3 rounded-xl bg-card-2 p-2.5 text-left transition active:scale-[.98]">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-card text-accent">
+                    <DestinationIcon icon={d.icon} className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{d.label}</span>
+                    <span className="block truncate text-xs text-muted">
+                      {d.placeName}
+                      {d.stops.length ? ` · ${d.stops.length} zast.` : ""}
+                    </span>
+                  </span>
+                  <span className="text-xs font-semibold text-accent">Upravit</span>
+                </button>
+              ) : (
+              <div key={d.id} className="space-y-3 rounded-xl bg-card-2/60 p-3 ring-1 ring-accent/30">
                 <div className="flex items-center gap-2">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
                     <DestinationIcon icon={d.icon} className="h-5 w-5" />
@@ -130,13 +186,13 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
                       aria-checked={d.icon === ic}
                       aria-label={ICON_LABELS[ic]}
                       onClick={() => setDest(d.id, { icon: ic })}
-                      className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${d.icon === ic ? "bg-accent text-white" : "bg-card-2 text-muted"}`}
+                      className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${d.icon === ic ? "bg-accent text-white" : "bg-card text-muted"}`}
                     >
                       <DestinationIcon icon={ic} className="h-4 w-4" />
                     </button>
                   ))}
                 </div>
-                <div className="grid grid-cols-3 gap-1 rounded-xl bg-card-2 p-1" role="radiogroup" aria-label="Role">
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-card p-1" role="radiogroup" aria-label="Role">
                   {(
                     [
                       ["home", "Domů"],
@@ -144,7 +200,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
                       ["other", "Jiný"],
                     ] as const
                   ).map(([r, l]) => (
-                    <button key={r} type="button" role="radio" aria-checked={d.role === r} onClick={() => setDest(d.id, { role: r })} className={`btn min-h-8 px-1 text-xs ${d.role === r ? "bg-card text-ink shadow-card" : "text-muted"}`}>
+                    <button key={r} type="button" role="radio" aria-checked={d.role === r} onClick={() => setDest(d.id, { role: r })} className={`btn min-h-8 px-1 text-xs ${d.role === r ? "bg-accent text-white" : "text-muted"}`}>
                       {l}
                     </button>
                   ))}
@@ -193,20 +249,78 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
+                  <button type="button" className="btn-primary min-h-9 flex-1" onClick={() => setEditDest(null)}>
+                    Hotovo
+                  </button>
                 </div>
               </div>
-            ))}
+              ),
+            )}
             {dests.length < 8 && (
               <button type="button" className="btn-soft w-full" onClick={add}>
                 <Plus className="h-5 w-5" /> Přidat cíl
               </button>
             )}
           </div>
-        </section>
+        </Section>
 
-        <section id="salinkarta" className="space-y-3">
-          <h3 className="text-lg font-bold">Moje Šalinkarta</h3>
-          <p className="text-sm text-muted">Údaje jsou jen pro tvůj přehled v panelu Jízdenka (ukládají se pouze v tomto telefonu).</p>
+        <Section id="lista" open={openSec === "lista"} onToggle={toggle} Icon={LayoutGrid} title="Spodní lišta" summary={dock.length ? dock.map((x) => DOCK_META[x].label).join(" · ") : "Jen Nastavení"}>
+          <p className="text-xs text-muted">Vyber až {DOCK_MAX} nástroje, které chceš mít po ruce. Nastavení zůstává vždy vpravo.</p>
+          {dock.length > 0 && (
+            <ol className="space-y-1.5">
+              {dock.map((it, i) => {
+                const m = DOCK_META[it];
+                return (
+                  <li key={it} className="flex items-center gap-2 rounded-xl bg-card-2 p-2">
+                    <span className="w-4 text-center text-xs font-bold text-muted">{i + 1}</span>
+                    <m.Icon className={`h-5 w-5 ${m.tint}`} />
+                    <span className="flex-1 text-sm font-semibold">{m.label}</span>
+                    <button type="button" className="btn-soft h-8 min-h-8 w-8 p-0" onClick={() => moveDock(it, -1)} disabled={i === 0} aria-label={`${m.label} doleva`}>
+                      <ArrowUp className="h-4 w-4" />
+                    </button>
+                    <button type="button" className="btn-soft h-8 min-h-8 w-8 p-0" onClick={() => moveDock(it, 1)} disabled={i === dock.length - 1} aria-label={`${m.label} doprava`}>
+                      <ArrowDown className="h-4 w-4" />
+                    </button>
+                    <button type="button" className="btn-soft h-8 min-h-8 w-8 p-0 text-accent" onClick={() => toggleDock(it)} aria-label={`Odebrat ${m.label}`}>
+                      <Minus className="h-4 w-4" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {DOCK_ITEMS.some((it) => !dock.includes(it)) && (
+            <div>
+              <span className="label">Přidat</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {DOCK_ITEMS.filter((it) => !dock.includes(it)).map((it) => {
+                  const m = DOCK_META[it];
+                  const full = dock.length >= DOCK_MAX;
+                  return (
+                    <button key={it} type="button" disabled={full} onClick={() => toggleDock(it)} className="flex items-center gap-2 rounded-xl border border-line/70 p-2 text-left transition active:scale-[.98] disabled:opacity-40">
+                      <m.Icon className={`h-5 w-5 shrink-0 ${m.tint}`} />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold">{m.label}</span>
+                        <span className="block truncate text-[11px] text-muted">{m.hint}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {dock.length >= DOCK_MAX && <p className="mt-1.5 text-[11px] text-muted">Lišta je plná – nejdřív něco odeber.</p>}
+            </div>
+          )}
+        </Section>
+
+        <Section
+          id="salinkarta"
+          open={openSec === "salinkarta"}
+          onToggle={toggle}
+          Icon={Ticket}
+          title="Moje Šalinkarta"
+          summary={draft.pass.validTo ? `Platí do ${new Date(draft.pass.validTo).toLocaleDateString("cs-CZ")}${draft.pass.label ? ` · ${draft.pass.label}` : ""}` : "Nevyplněno"}
+        >
+          <p className="text-xs text-muted">Jen pro tvůj přehled v panelu Jízdenka (uloženo pouze v tomto telefonu).</p>
           <label className="block">
             <span className="label">Platí do</span>
             <input
@@ -237,27 +351,38 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
             />
             <span className="mt-1 block text-xs text-muted">Přihlas se v Safari, otevři stránku se Šalinkartou, zkopíruj adresu a vlož ji sem.</span>
           </label>
-        </section>
+        </Section>
 
-        <section className="space-y-2">
-          <h3 className="text-lg font-bold">Styl cestování</h3>
-          <TravelStyleSlider value={draft.travelStyle} onChange={(s) => setDraft((d) => ({ ...d, travelStyle: s }))} />
-        </section>
-
-        <section className="space-y-4">
-          <h3 className="text-lg font-bold">Výběr zastávky</h3>
-          <p className="text-sm text-muted">Efektivní vzdálenost = reálná vzdálenost × koeficient. Nižší koeficient = vyšší priorita.</p>
-          <NumberField label="Koeficient šalina" value={draft.weights.tram} step={0.1} min={0.5} max={3} suffix="×" onChange={(v) => setDraft((d) => ({ ...d, weights: { ...d.weights, tram: v } }))} />
-          <NumberField label="Koeficient trolejbus" value={draft.weights.trolleybus} step={0.1} min={0.5} max={3} suffix="×" onChange={(v) => setDraft((d) => ({ ...d, weights: { ...d.weights, trolleybus: v } }))} />
-          <NumberField label="Koeficient autobus" value={draft.weights.bus} step={0.1} min={0.5} max={3} suffix="×" onChange={(v) => setDraft((d) => ({ ...d, weights: { ...d.weights, bus: v } }))} />
-          <NumberField label="Okruh hledání" value={draft.radiusM} step={50} min={200} max={2000} suffix=" m" onChange={(v) => setDraft((d) => ({ ...d, radiusM: v }))} />
+        <Section
+          id="cestovani"
+          open={openSec === "cestovani"}
+          onToggle={toggle}
+          Icon={Navigation}
+          title="Cestování"
+          summary={`${TRAVEL_STYLE_PARAMS[draft.travelStyle].label} · chůze ${draft.walkSpeedKmh.toLocaleString("cs-CZ")} km/h${draft.exitBufferMin ? ` · +${draft.exitBufferMin} min ven` : ""}`}
+        >
+          <TravelStyleSlider value={draft.travelStyle} onChange={(st) => setDraft((d) => ({ ...d, travelStyle: st }))} />
           <NumberField label="Rychlost chůze" value={draft.walkSpeedKmh} step={0.1} min={2} max={8} suffix=" km/h" onChange={(v) => setDraft((d) => ({ ...d, walkSpeedKmh: v }))} />
           <NumberField label="Rezerva na cestu ven (budova, výtah…)" value={draft.exitBufferMin} step={1} min={0} max={15} suffix=" min" onChange={(v) => setDraft((d) => ({ ...d, exitBufferMin: v }))} />
-          <NumberField label="Koeficient zástavby" value={draft.detour} step={0.05} min={1} max={2} suffix="×" onChange={(v) => setDraft((d) => ({ ...d, detour: v }))} />
-        </section>
+        </Section>
 
-        <section className="space-y-3">
-          <h3 className="text-lg font-bold">Poloha</h3>
+        <Section id="zastavky" open={openSec === "zastavky"} onToggle={toggle} Icon={Gauge} title="Výběr nejbližší zastávky" summary={`Okruh ${draft.radiusM} m · šalina ${draft.weights.tram}× · trolejbus ${draft.weights.trolleybus}× · bus ${draft.weights.bus}×`}>
+          <p className="text-xs text-muted">Pro pokročilé. Efektivní vzdálenost = skutečná × koeficient; nižší koeficient = zastávka má přednost.</p>
+          <NumberField label="Šalina" value={draft.weights.tram} step={0.1} min={0.5} max={3} suffix="×" onChange={(v) => setDraft((d) => ({ ...d, weights: { ...d.weights, tram: v } }))} />
+          <NumberField label="Trolejbus" value={draft.weights.trolleybus} step={0.1} min={0.5} max={3} suffix="×" onChange={(v) => setDraft((d) => ({ ...d, weights: { ...d.weights, trolleybus: v } }))} />
+          <NumberField label="Autobus" value={draft.weights.bus} step={0.1} min={0.5} max={3} suffix="×" onChange={(v) => setDraft((d) => ({ ...d, weights: { ...d.weights, bus: v } }))} />
+          <NumberField label="Okruh hledání" value={draft.radiusM} step={50} min={200} max={2000} suffix=" m" onChange={(v) => setDraft((d) => ({ ...d, radiusM: v }))} />
+          <NumberField label="Koeficient zástavby (oklika ulicemi)" value={draft.detour} step={0.05} min={1} max={2} suffix="×" onChange={(v) => setDraft((d) => ({ ...d, detour: v }))} />
+        </Section>
+
+        <Section
+          id="poloha"
+          open={openSec === "poloha"}
+          onToggle={toggle}
+          Icon={MapPin}
+          title="Poloha"
+          summary={draft.locationMode === "gps" ? "GPS" : `Simulace · ${SIMULATED_PLACES.find((p) => p.id === draft.simulatedPlaceId)?.name ?? ""}`}
+        >
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-card-2 p-1">
             {(["gps", "simulated"] as const).map((m) => (
               <button key={m} type="button" onClick={() => setDraft((d) => ({ ...d, locationMode: m }))} className={`btn min-h-11 ${draft.locationMode === m ? "bg-card shadow-card" : "text-muted"}`}>
@@ -275,7 +400,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
               ))}
             </select>
           </label>
-        </section>
+        </Section>
 
         <section className="rounded-xl bg-card-2 p-3 text-xs text-muted">
           <p className="font-semibold text-ink">Data</p>
