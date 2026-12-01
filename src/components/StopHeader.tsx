@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Crosshair, Footprints, LocateFixed, MapPin, RotateCcw } from "lucide-react";
+import { ChevronDown, Clock3, Crosshair, Footprints, LocateFixed, MapPin, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { formatDistance } from "@/lib/geo";
 import type { RankedStop } from "@/lib/scoring";
@@ -20,6 +20,7 @@ interface Props {
   onSelect: (stopId: string) => void;
   onAuto: () => void;
   onLocationClick: () => void;
+  onDepartures: () => void;
 }
 
 const HERO: Record<Mode, string> = {
@@ -30,7 +31,7 @@ const HERO: Record<Mode, string> = {
 const ICON_BG: Record<Mode, string> = { tram: "bg-tram", trolleybus: "bg-trolley", bus: "bg-bus" };
 
 /** Karta s automaticky vybranou zastávkou a rychlým přepnutím na okolní. */
-export function StopHeader({ selected, alternatives, isManual, hasPosition, locationLabel, locationProblem, loading, lineModes, onSelect, onAuto, onLocationClick }: Props) {
+export function StopHeader({ selected, alternatives, isManual, hasPosition, locationLabel, locationProblem, loading, lineModes, onSelect, onAuto, onLocationClick, onDepartures }: Props) {
   const [open, setOpen] = useState(false);
   const dayLines = selected ? selected.stop.lines.filter((l) => !l.startsWith("N")) : [];
   const shown = dayLines.slice(0, 10);
@@ -67,6 +68,10 @@ export function StopHeader({ selected, alternatives, isManual, hasPosition, loca
                 </p>
                 <h1 className="truncate text-2xl font-extrabold leading-tight tracking-tight">{selected.stop.name}</h1>
               </div>
+              <button type="button" onClick={onDepartures} className="flex shrink-0 flex-col items-center gap-0.5 rounded-xl bg-card/80 px-2.5 py-1.5 text-[11px] font-bold text-ink shadow-sm active:scale-95" aria-label="Odjezdová tabule">
+                <Clock3 className="h-4 w-4 text-accent" />
+                Odjezdy
+              </button>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {hasPosition && (

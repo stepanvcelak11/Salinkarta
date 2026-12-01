@@ -14,7 +14,7 @@ const PlatformMap = dynamic(() => import("./PlatformMap").then((m) => m.Platform
 });
 
 /** Jeden spoj: linka, směr, odjezd, případný přestup, příchod do cíle a štítek „Stíhám to?“. */
-export function ConnectionCard({ connection, walkMin, now, user, fastest = false }: { connection: Connection; walkMin: number; now: number; user: LatLon | null; fastest?: boolean }) {
+export function ConnectionCard({ connection, walkMin, now, user, fastest = false, showCatch = true }: { connection: Connection; walkMin: number; now: number; user: LatLon | null; fastest?: boolean; showCatch?: boolean }) {
   const [showMap, setShowMap] = useState(false);
   const first = connection.legs[0];
   const platform = first.fromPlatform;
@@ -37,7 +37,7 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
             <span className="text-xl font-extrabold tabular-nums">{formatClock(first.departure)}</span>
             {delay !== null && delay > 0 && <span className="text-sm font-bold text-accent">+{delay} min</span>}
             {delay === 0 && <span className="text-xs font-semibold text-ok">včas</span>}
-            <span className="text-sm text-muted">{minutesTo <= 0.5 ? "odjíždí" : `za ${formatIn(minutesTo)}`}</span>
+            <span className="text-sm text-muted">{minutesTo <= 0.5 ? (minutesTo < -1 ? "" : "odjíždí") : minutesTo > 24 * 60 ? new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", weekday: "short", day: "numeric", month: "numeric" }).format(first.departure) : `za ${formatIn(minutesTo)}`}</span>
           </div>
         </div>
       </div>
@@ -68,10 +68,14 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
       )}
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="flex flex-col gap-0.5">
-          <CatchBadge departure={first.departure} delayMin={delay} walkMin={walkMin} now={now} />
-          <span className="pl-1 text-[11px] text-muted">odhad ~{Math.max(1, Math.ceil(walkMin))} min na zastávku</span>
-        </span>
+        {showCatch ? (
+          <span className="flex flex-col gap-0.5">
+            <CatchBadge departure={first.departure} delayMin={delay} walkMin={walkMin} now={now} />
+            <span className="pl-1 text-[11px] text-muted">odhad ~{Math.max(1, Math.ceil(walkMin))} min na zastávku</span>
+          </span>
+        ) : (
+          <span className="text-xs font-semibold text-muted">z {first.fromStopName}</span>
+        )}
         <span className="flex items-center gap-1 text-sm text-muted">
           <Clock className="h-4 w-4" /> v cíli {formatClock(connection.arrival)}
           {connection.walkToTargetMin > 0 && (

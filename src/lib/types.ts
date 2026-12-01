@@ -122,6 +122,11 @@ export interface Disruption {
   url: string | null;
   validFrom: string | null;
   validTo: string | null;
+  /** ISO začátek / konec platnosti, pokud je zdroj uvádí strukturovaně */
+  startsAt?: string | null;
+  endsAt?: string | null;
+  /** plánovaná – teprve začne */
+  upcoming?: boolean;
 }
 
 export interface DisruptionsResponse {
@@ -184,4 +189,47 @@ export interface Amenity extends LatLon {
 export interface AmenitiesResponse {
   source: "data.brno" | "fallback" | "mixed";
   items: Amenity[];
+}
+
+export interface DeparturesResponse {
+  source: DataSource;
+  now: number;
+  stop: Stop;
+  departures: {
+    id: string;
+    line: string;
+    mode: Mode;
+    night: boolean;
+    headsign: string;
+    departure: number;
+    platform: Platform | null;
+  }[];
+}
+
+export interface TrafficAlert extends LatLon {
+  id: string;
+  kind: "accident" | "closure" | "hazard";
+  label: string;
+  street: string | null;
+  reportedAt: number;
+  reliability: number | null;
+}
+
+export interface TrafficJam extends LatLon {
+  id: string;
+  street: string | null;
+  towards: string | null;
+  /** 1–5 (5 = stojí) */
+  level: number;
+  delayMin: number;
+  lengthM: number;
+  speedKmh: number;
+  reportedAt: number;
+}
+
+export interface TrafficResponse {
+  source: "data.brno";
+  fetchedAt: string;
+  alerts: TrafficAlert[];
+  jams: TrafficJam[];
 }

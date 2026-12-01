@@ -116,5 +116,23 @@ describe("DPMB – změny v dopravě (HTML)", () => {
     // v daleké budoucnosti jsou všechny výluky s koncem platnosti již neaktivní
     const future = parseDisruptions(html, "https://www.dpmb.cz/zmeny-v-doprave", new Date(Date.UTC(2099, 0, 1)));
     expect(future.length).toBeLessThan(all.length);
+    expect(all.every((d) => d.upcoming === false || (d.startsAt && Date.parse(d.startsAt) > Date.UTC(2026, 11, 1, 14, 0)))).toBe(true);
+  });
+});
+
+describe("sdílení míst", () => {
+  it("zakóduje a dekóduje místa vč. diakritiky", async () => {
+    const { encodePlaces, decodePlaces, extractCode, shareUrl } = await import("@/lib/share");
+    const places = [
+      { id: "a", kind: "toilet" as const, name: "WC v kavárně Spolek", lat: 49.1956789, lon: 16.6081234, accessible: true, fee: "pro hosty", openingHours: "8–22", note: "heslo na účtence" },
+      { id: "b", kind: "fountain" as const, name: "Pítko Žluťoučký kůň", lat: 49.2, lon: 16.6, accessible: null, fee: null, openingHours: null },
+    ];
+    const url = shareUrl("https://salinkarta.vercel.app", places);
+    const decoded = decodePlaces(extractCode(url)!)!;
+    expect(decoded).toHaveLength(2);
+    expect(decoded[0]).toMatchObject({ kind: "toilet", name: "WC v kavárně Spolek", lat: 49.19568, accessible: true, note: "heslo na účtence" });
+    expect(decoded[1]).toMatchObject({ kind: "fountain", name: "Pítko Žluťoučký kůň", accessible: null });
+    expect(decodePlaces("nesmysl")).toBeNull();
+    expect(encodePlaces(places).length).toBeLessThan(400);
   });
 });

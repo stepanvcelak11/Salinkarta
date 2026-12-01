@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { PRESET_TARGETS, SIMULATED_PLACES } from "@/lib/places";
@@ -77,7 +77,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
     const p = PRESET_TARGETS[0];
     setDraft((d) => ({
       ...d,
-      destinations: [...d.destinations, { id: `d${Date.now().toString(36)}`, label: "Nový cíl", icon: "star", role: "other", placeName: p.name, lat: p.lat, lon: p.lon, priority: d.destinations.length }],
+      destinations: [...d.destinations, { id: `d${Date.now().toString(36)}`, label: "Nový cíl", icon: "star", role: "other", placeName: p.name, lat: p.lat, lon: p.lon, priority: d.destinations.length, stops: [] }],
     }));
   };
 
@@ -150,6 +150,33 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
                   ))}
                 </div>
                 <PlacePicker label="Místo" value={d.placeName} stops={stops} position={position} onPick={(p) => setDest(d.id, { lat: p.lat, lon: p.lon, placeName: p.name })} />
+                <div>
+                  <span className="label">Zastávky pro tento cíl (nepovinné)</span>
+                  {d.stops.length > 0 && (
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {d.stops.map((st) => (
+                        <span key={st.id} className="chip bg-card-2 py-1.5 text-ink">
+                          {st.name}
+                          <button type="button" onClick={() => setDest(d.id, { stops: d.stops.filter((x) => x.id !== st.id) })} className="ml-0.5 text-muted" aria-label={`Odebrat ${st.name}`}>
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {d.stops.length < 4 && (
+                    <PlacePicker
+                      label=""
+                      value=""
+                      buttonText={d.stops.length ? "Přidat další zastávku…" : "Přidat zastávku (třeba šalina i autobus)…"}
+                      stopsOnly
+                      stops={stops}
+                      position={null}
+                      onPick={(p) => p.stopId && !d.stops.some((x) => x.id === p.stopId) && setDest(d.id, { stops: [...d.stops, { id: p.stopId, name: p.name }] })}
+                    />
+                  )}
+                  <p className="mt-1 text-[11px] text-muted">Bez zastávek hledám všechny zastávky do ~650 m od místa. Se zastávkami si při hledání vybereš, na kterou jet.</p>
+                </div>
                 <div className="flex gap-2">
                   <button type="button" className="btn-soft min-h-9 flex-1" onClick={() => move(d.id, -1)} disabled={i === 0} aria-label="Posunout výš">
                     <ArrowUp className="h-4 w-4" />

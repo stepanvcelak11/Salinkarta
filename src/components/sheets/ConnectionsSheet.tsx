@@ -1,7 +1,7 @@
 "use client";
 
 import { Footprints, RefreshCw, WifiOff } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import type { Destination } from "@/lib/settings";
 import type { ConnectionsResponse, LatLon, Stop } from "@/lib/types";
@@ -29,6 +29,11 @@ interface Props {
 
 /** Nejbližší 3–4 spoje z vybrané zastávky do cíle včetně „Stíhám to?“ a mapy nástupiště. */
 export function ConnectionsSheet({ open, onClose, destination, stop, user, walkMin, now, walkSpeedKmh, detour, onLines, style, onStyleChange }: Props) {
+  const [targetStop, setTargetStop] = useState<string>("all");
+  useEffect(() => setTargetStop("all"), [destination?.id]);
+  const destStops = destination?.stops ?? [];
+  const toStops = targetStop === "all" ? destStops.map((s) => s.id) : [targetStop];
+
   const url =
     open && destination && stop
       ? `/api/connections?${new URLSearchParams({
@@ -39,6 +44,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           speed: String(walkSpeedKmh),
           detour: String(detour),
           style,
+          ...(toStops.length ? { toStops: toStops.join(",") } : {}),
         })}`
       : null;
   const { data, error, loading, offline, reload } = useApi<ConnectionsResponse>(url, 60_000);
@@ -71,6 +77,22 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
     >
       <div className="space-y-3" aria-live="polite">
         <TravelStyleSlider value={style} onChange={onStyleChange} />
+        {destStops.length > 0 && (
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="radiogroup" aria-label="Cílová zastávka">
+            {[{ id: "all", name: destStops.length > 1 ? "Kterákoliv" : "Automaticky" }, ...destStops].map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                aria-checked={targetStop === s.id}
+                onClick={() => setTargetStop(s.id)}
+                className={`chip shrink-0 py-1.5 text-[13px] ${targetStop === s.id ? "bg-ink text-bg" : "bg-card-2 text-muted"}`}
+              >
+                {s.id === "all" ? s.name : `→ ${s.name}`}
+              </button>
+            ))}
+          </div>
+        )}
         {offline && (
           <p className="flex items-center gap-2 rounded-xl bg-card-2 p-3 text-sm text-muted">
             <WifiOff className="h-4 w-4" /> Offline – zobrazuji naposledy stažené spoje.

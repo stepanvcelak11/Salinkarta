@@ -156,6 +156,50 @@ export function targetStops(idx: NetworkIndex, target: LatLon, radiusM: number, 
   return all.filter((s) => s.distanceM <= 2500).slice(0, 3);
 }
 
+/** Uživatelem zvolené cílové zastávky; chůze se počítá k souřadnicím cíle (max. 20 min). */
+export function explicitTargets(idx: NetworkIndex, ids: string[], target: LatLon, walkSpeedKmh: number, detour: number): TargetStop[] {
+  const out: TargetStop[] = [];
+  for (const id of ids) {
+    const index = idx.byId.get(id);
+    if (index === undefined) continue;
+    const stop = idx.data.stops[index];
+    const distanceM = haversine(stop, target);
+    out.push({ index, stop, distanceM, walkMin: Math.min(20, walkMinutes(distanceM, walkSpeedKmh, detour)) });
+  }
+  return out;
+}
+
+export interface BoardDeparture {
+  id: string;
+  line: string;
+  mode: Leg["mode"];
+  night: boolean;
+  headsign: string;
+  departure: number;
+  platform: Platform | null;
+}
+
+/** Odjezdová tabule: všechny odjezdy ze zastávky v časovém okně. */
+export function departuresFrom(idx: NetworkIndex, stopId: string, fromMs: number, horizonMin: number, limit: number): BoardDeparture[] {
+  const s = idx.byId.get(stopId);
+  if (s === undefined) return [];
+  const days = serviceDays(fromMs);
+  const untilMs = fromMs + horizonMin * 60_000;
+  const seen = new Set<string>();
+  const out: BoardDeparture[] = [];
+  for (const v of idx.visits[s]) {
+    const pattern = idx.data.patterns[v.p];
+    for (const trip of nextTrips(pattern, v.pos, fromMs, days, 12, untilMs)) {
+      const departure = trip.start + pattern.offsets[v.pos] * 60_000;
+      const key = `${pattern.line}|${pattern.headsign}|${departure}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ id: key, line: pattern.line, mode: pattern.mode, night: pattern.night, headsign: pattern.headsign, departure, platform: platformAt(idx, pattern, v.pos) });
+    }
+  }
+  return out.sort((a, b) => a.departure - b.departure).slice(0, limit);
+}
+
 export interface RouteOptions {
   nowMs: number;
   limit: number;
@@ -177,6 +221,8 @@ export interface RouteOptions {
   transferWalkFactor?: number;
   /** rezerva k docházce při přestupu (min, výchozí 0) */
   transferBufferMin?: number;
+  /** konkrétní cílové zastávky (místo okruhu kolem cíle) */
+  targetStopIds?: string[];
 }
 
 export const DEFAULT_ROUTE_OPTIONS: Omit<RouteOptions, "nowMs"> = {
@@ -206,7 +252,11 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
   const untilMs = fromMs + options.horizonMin * 60_000;
   const days = serviceDays(fromMs);
   const patternOk = options.patternFilter ?? (() => true);
-  const targets = targetStops(idx, target, options.targetRadiusM, options.walkSpeedKmh, options.detour).filter((t) => t.index !== origin);
+  const targets = (
+    options.targetStopIds && options.targetStopIds.length > 0
+      ? explicitTargets(idx, options.targetStopIds, target, options.walkSpeedKmh, options.detour)
+      : targetStops(idx, target, options.targetRadiusM, options.walkSpeedKmh, options.detour)
+  ).filter((t) => t.index !== origin);
   if (targets.length === 0) return [];
 
   // vzor -> pozice, kde lze vystoupit u cíle

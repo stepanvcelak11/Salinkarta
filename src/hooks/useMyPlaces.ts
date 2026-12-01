@@ -63,5 +63,17 @@ export function useMyPlaces() {
 
   const remove = useCallback((id: string) => persist(places.filter((p) => p.id !== id)), [places, persist]);
 
-  return { places, upsert, remove };
+  /** hromadné přidání (import sdílených míst) – neplatné položky přeskočí */
+  const addMany = useCallback(
+    (items: Amenity[]) => {
+      const valid = items.map((p) => myPlaceSchema.safeParse(p)).filter((r) => r.success).map((r) => ({ ...r.data!, custom: true }));
+      persist([...places, ...valid].slice(0, 200));
+      return valid.length;
+    },
+    [places, persist],
+  );
+
+  return { places, upsert, remove, addMany };
 }
+
+export type MyPlaces = ReturnType<typeof useMyPlaces>;

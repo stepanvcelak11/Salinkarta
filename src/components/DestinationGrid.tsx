@@ -36,7 +36,7 @@ interface TileProps {
 /** Náhled nejbližšího spoje přímo na dlaždici. */
 function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour, style }: Omit<TileProps, "promoted" | "onPick">) {
   const url = stop
-    ? `/api/connections?${new URLSearchParams({ from: stop.id, toLat: String(d.lat), toLon: String(d.lon), limit: "3", speed: String(walkSpeedKmh), detour: String(detour), style })}`
+    ? `/api/connections?${new URLSearchParams({ from: stop.id, toLat: String(d.lat), toLon: String(d.lon), limit: "3", speed: String(walkSpeedKmh), detour: String(detour), style, ...(d.stops?.length ? { toStops: d.stops.map((s) => s.id).join(",") } : {}) })}`
     : null;
   const { data, loading } = useApi<ConnectionsResponse>(url, 60_000);
   if (!stop) return <span className="text-xs text-muted">—</span>;

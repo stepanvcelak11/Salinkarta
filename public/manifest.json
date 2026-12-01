@@ -20,6 +20,7 @@
   ],
   "shortcuts": [
     { "name": "Poslední rozjezd domů", "short_name": "Rozjezd", "url": "/?action=night", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Jízdenka", "short_name": "Jízdenka", "url": "/?action=ticket", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Jízdenka", "short_name": "Jízdenka", "url": "/?action=ticket", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Hledat spojení", "short_name": "Hledat", "url": "/?action=search", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

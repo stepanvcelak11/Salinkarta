@@ -7,11 +7,12 @@ import { LineBadge } from "../LineBadge";
 
 export function DisruptionsSheet({ open, onClose, items, lineModes }: { open: boolean; onClose: () => void; items: Disruption[]; lineModes: Record<string, Mode> }) {
   return (
-    <BottomSheet open={open} onClose={onClose} tall title="Mimořádnosti DPMB" subtitle="Na linkách, které používáš">
+    <BottomSheet open={open} onClose={onClose} tall title="Mimořádnosti DPMB" subtitle="Aktuální i plánované na linkách, které používáš">
       <div className="space-y-3">
-        {items.map((d) => (
+        {[...items].sort((a, b) => Number(!!a.upcoming) - Number(!!b.upcoming)).map((d) => (
           <article key={d.id} className="card p-4">
-            <div className="mb-2 flex flex-wrap gap-1">
+            <div className="mb-2 flex flex-wrap items-center gap-1">
+              {d.upcoming && <span className="chip mr-1 bg-bus/10 px-2 py-0.5 text-[10px] text-bus">plánováno</span>}
               {d.lines.map((l) => (
                 <LineBadge key={l} line={l} mode={lineModes[l] ?? "bus"} night={l.startsWith("N")} size="sm" />
               ))}

@@ -111,8 +111,9 @@ export function parseDpmbChanges(html: string, baseUrl: string, now = new Date()
     const from = /field--name-field-platnost-od[\s\S]*?<time datetime="([^"]+)"/i.exec(b)?.[1];
     const to = /field--name-field-platnost-do[\s\S]*?<time datetime="([^"]+)"/i.exec(b)?.[1];
     if (to && new Date(to).getTime() < now.getTime()) continue;
-    // plánované výluky zobrazíme až den před začátkem
-    if (from && new Date(from).getTime() > now.getTime() + 24 * 3600_000) continue;
+    // plánované výluky bereme na 14 dní dopředu
+    const startMs = from ? new Date(from).getTime() : null;
+    if (startMs !== null && startMs > now.getTime() + 14 * 24 * 3600_000) continue;
     const body = /field--name-body[^>]*>([\s\S]*?)<\/div>/i.exec(b)?.[1] ?? "";
     const delay = /field--name-field-zdrzeni[\s\S]*?field__item">\s*([^<]+)</i.exec(b)?.[1]?.trim();
     const direction = /field--name-field-smer[\s\S]*?field__item">\s*([^<]+)</i.exec(b)?.[1]?.trim();
@@ -125,7 +126,18 @@ export function parseDpmbChanges(html: string, baseUrl: string, now = new Date()
     } catch {
       url = null;
     }
-    out.push({ id: hashId(title + (url ?? "") + (from ?? "")), title, description, lines, url, validFrom: fmtIso(from), validTo: fmtIso(to) });
+    out.push({
+      id: hashId(title + (url ?? "") + (from ?? "")),
+      title,
+      description,
+      lines,
+      url,
+      validFrom: fmtIso(from),
+      validTo: fmtIso(to),
+      startsAt: from ? new Date(from).toISOString() : null,
+      endsAt: to ? new Date(to).toISOString() : null,
+      upcoming: startMs !== null && startMs > now.getTime(),
+    });
   }
   return out;
 }

@@ -8,6 +8,8 @@ import { ModeIcons } from "./ModeIcon";
 
 export interface PickedPlace extends LatLon {
   name: string;
+  /** ID zastávky, pokud bylo vybráno ze zastávek */
+  stopId?: string;
 }
 
 const norm = (s: string) =>
@@ -32,10 +34,14 @@ interface Props {
   stops: Stop[];
   position: LatLon | null;
   onPick: (p: PickedPlace) => void;
+  /** nabízet jen zastávky (bez předvoleb a polohy) */
+  stopsOnly?: boolean;
+  /** text tlačítka místo hodnoty (např. „Přidat zastávku“) */
+  buttonText?: string;
 }
 
 /** Výběr místa psaním – hledá v zastávkách i předvolbách (bez ohledu na diakritiku). */
-export function PlacePicker({ label, value, stops, position, onPick }: Props) {
+export function PlacePicker({ label, value, stops, position, onPick, stopsOnly = false, buttonText }: Props) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -50,7 +56,7 @@ export function PlacePicker({ label, value, stops, position, onPick }: Props) {
 
   const results = useMemo(() => {
     const nq = norm(q);
-    const presets = PRESET_TARGETS.map((p) => ({ key: p.id, name: p.name, lat: p.lat, lon: p.lon, stop: null as Stop | null }));
+    const presets = stopsOnly ? [] : PRESET_TARGETS.map((p) => ({ key: p.id, name: p.name, lat: p.lat, lon: p.lon, stop: null as Stop | null }));
     const stopItems = stops.map((s) => ({ key: s.id, name: s.name, lat: s.lat, lon: s.lon, stop: s as Stop | null }));
     if (!nq) return { presets, stops: [] as typeof stopItems };
     const rank = <T extends { name: string }>(arr: T[]) =>
@@ -60,7 +66,7 @@ export function PlacePicker({ label, value, stops, position, onPick }: Props) {
         .sort((a, b) => b.s - a.s || a.x.name.localeCompare(b.x.name, "cs"))
         .map((r) => r.x);
     return { presets: rank(presets).slice(0, 4), stops: rank(stopItems).slice(0, 12) };
-  }, [q, stops]);
+  }, [q, stops, stopsOnly]);
 
   const pick = (p: PickedPlace) => {
     onPick(p);
@@ -70,10 +76,10 @@ export function PlacePicker({ label, value, stops, position, onPick }: Props) {
   if (!open) {
     return (
       <div>
-        <span className="label">{label}</span>
+        {label && <span className="label">{label}</span>}
         <button type="button" onClick={() => setOpen(true)} className="input flex items-center gap-2 text-left">
           <MapPin className="h-4 w-4 shrink-0 text-accent" />
-          <span className="min-w-0 flex-1 truncate">{value || "Vyber místo…"}</span>
+          <span className={`min-w-0 flex-1 truncate ${buttonText ? "text-muted" : ""}`}>{buttonText ?? (value || "Vyber místo…")}</span>
           <Search className="h-4 w-4 shrink-0 text-muted" />
         </button>
       </div>
@@ -106,7 +112,7 @@ export function PlacePicker({ label, value, stops, position, onPick }: Props) {
         </button>
       </div>
       <ul className="mt-2 max-h-72 overflow-y-auto overscroll-contain">
-        {position && !q && (
+        {position && !q && !stopsOnly && (
           <li>
             <button type="button" onClick={() => pick({ ...position, name: "Moje poloha" })} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left active:bg-card-2">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-bus/15 text-bus">
@@ -129,7 +135,7 @@ export function PlacePicker({ label, value, stops, position, onPick }: Props) {
         ))}
         {results.stops.map((p) => (
           <li key={p.key}>
-            <button type="button" onClick={() => pick(p)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left active:bg-card-2">
+            <button type="button" onClick={() => pick({ name: p.name, lat: p.lat, lon: p.lon, stopId: p.stop?.id })} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left active:bg-card-2">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-card-2">{p.stop && <ModeIcons modes={p.stop.modes} className="h-3.5 w-3.5" />}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{p.name}</span>
@@ -140,7 +146,8 @@ export function PlacePicker({ label, value, stops, position, onPick }: Props) {
           </li>
         ))}
         {q && results.stops.length === 0 && results.presets.length === 0 && <li className="px-2 py-3 text-sm text-muted">Nic jsem nenašel – zkus jiný název.</li>}
-        {!q && <li className="px-2 pb-1 pt-2 text-[11px] text-muted">Tip: napiš začátek názvu, např. „kolej“, „ceska“ nebo „mendl“.</li>}
+        {!q && stopsOnly && <li className="px-2 py-3 text-sm text-muted">Napiš název zastávky…</li>}
+        {!q && !stopsOnly && <li className="px-2 pb-1 pt-2 text-[11px] text-muted">Tip: napiš začátek názvu, např. „kolej“, „ceska“ nebo „mendl“.</li>}
       </ul>
     </div>
   );

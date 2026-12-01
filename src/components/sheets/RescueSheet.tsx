@@ -1,9 +1,10 @@
 "use client";
 
-import { Accessibility, Clock, Coins, Droplets, Info, MapPin, Pencil, Plus, Star, Toilet, Trash2 } from "lucide-react";
+import { Accessibility, Clock, Coins, Droplets, Info, MapPin, Pencil, Plus, QrCode, ScanLine, Star, Toilet, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useApi } from "@/hooks/useApi";
-import { useMyPlaces } from "@/hooks/useMyPlaces";
+import type { MyPlaces } from "@/hooks/useMyPlaces";
+import { ImportView, ScanView, ShareView } from "../PlacesShare";
 import { formatDistance, haversine, walkMinutes } from "@/lib/geo";
 import type { AmenitiesResponse, Amenity, LatLon, Stop } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
@@ -21,6 +22,7 @@ interface Props {
   stops: Stop[];
   walkSpeedKmh: number;
   detour: number;
+  mine: MyPlaces;
 }
 
 function emptyPlace(kind: Amenity["kind"], position: LatLon | null): Amenity {
@@ -92,11 +94,13 @@ function PlaceForm({ initial, position, stops, onSave, onCancel, onDelete }: { i
 }
 
 /** Záchrana: nejbližší veřejná WC a pítka + vlastní místa uživatele. */
-export function RescueSheet({ open, onClose, position, stops, walkSpeedKmh, detour }: Props) {
+export function RescueSheet({ open, onClose, position, stops, walkSpeedKmh, detour, mine }: Props) {
   const [tab, setTab] = useState<Tab>("toilet");
   const [editing, setEditing] = useState<Amenity | null>(null);
   const { data, error, loading } = useApi<AmenitiesResponse>(open ? "/api/amenities" : null);
-  const mine = useMyPlaces();
+  const [view, setView] = useState<"list" | "share" | "scan">("list");
+  const [incoming, setIncoming] = useState<Amenity[] | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   const items = useMemo(() => {
     const all = [...mine.places, ...(data?.items ?? [])];
@@ -116,6 +120,8 @@ export function RescueSheet({ open, onClose, position, stops, walkSpeedKmh, deto
       open={open}
       onClose={() => {
         setEditing(null);
+        setView("list");
+        setIncoming(null);
         onClose();
       }}
       tall
@@ -124,7 +130,7 @@ export function RescueSheet({ open, onClose, position, stops, walkSpeedKmh, deto
     >
       <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-card-2 p-1" role="tablist">
         {tabs.map(({ id, label, Icon }) => (
-          <button key={id} role="tab" aria-selected={tab === id} type="button" onClick={() => setTab(id)} className={`btn min-h-10 gap-1.5 px-2 text-sm ${tab === id ? "bg-card text-ink shadow-card" : "text-muted"}`}>
+          <button key={id} role="tab" aria-selected={tab === id} type="button" onClick={() => (setTab(id), setView("list"))} className={`btn min-h-10 gap-1.5 px-2 text-sm ${tab === id ? "bg-card text-ink shadow-card" : "text-muted"}`}>
             <Icon className="h-4 w-4" />
             {label}
           </button>
@@ -132,6 +138,33 @@ export function RescueSheet({ open, onClose, position, stops, walkSpeedKmh, deto
       </div>
 
       <div className="space-y-3">
+        {toast && <p className="animate-fade-in rounded-2xl bg-ok/15 p-3 text-sm font-semibold text-ok">{toast}</p>}
+        {tab === "mine" && !editing && (
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setView(view === "share" ? "list" : "share")} disabled={mine.places.length === 0} className={`btn min-h-10 text-sm ${view === "share" ? "bg-ink text-bg" : "bg-card-2 text-ink"}`}>
+              <QrCode className="h-4 w-4" /> Sdílet QR
+            </button>
+            <button type="button" onClick={() => (setView(view === "scan" ? "list" : "scan"), setIncoming(null))} className={`btn min-h-10 text-sm ${view === "scan" ? "bg-ink text-bg" : "bg-card-2 text-ink"}`}>
+              <ScanLine className="h-4 w-4" /> Načíst QR
+            </button>
+          </div>
+        )}
+        {tab === "mine" && view === "share" && <ShareView places={mine.places} />}
+        {tab === "mine" && view === "scan" && !incoming && <ScanView onPlaces={setIncoming} />}
+        {tab === "mine" && incoming && (
+          <ImportView
+            places={incoming}
+            existing={mine.places}
+            onCancel={() => (setIncoming(null), setView("list"))}
+            onConfirm={(p) => {
+              const n = mine.addMany(p);
+              setIncoming(null);
+              setView("list");
+              setToast(`Přidáno ${n} ${n === 1 ? "místo" : n < 5 ? "místa" : "míst"} 🎉`);
+              window.setTimeout(() => setToast(null), 3000);
+            }}
+          />
+        )}
         {editing ? (
           <PlaceForm
             key={editing.id}

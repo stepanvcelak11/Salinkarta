@@ -1,11 +1,14 @@
 "use client";
 
-import { ChevronRight, MoonStar, WifiOff } from "lucide-react";
+import { ChevronRight, MoonStar, Search, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { useLocation } from "@/hooks/useLocation";
 import { useNow } from "@/hooks/useNow";
+import { useMyPlaces } from "@/hooks/useMyPlaces";
 import { useSettings } from "@/hooks/useSettings";
+import { decodePlaces } from "@/lib/share";
+import type { Amenity } from "@/lib/types";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { nearestStops, primaryMode, rankStops, type RankedStop } from "@/lib/scoring";
 import type { Destination } from "@/lib/settings";
@@ -15,11 +18,17 @@ import type { DisruptionsResponse, StopsResponse, Weather } from "@/lib/types";
 import { BottomBar, type ToolSheet } from "./BottomBar";
 import { DestinationGrid } from "./DestinationGrid";
 import { DisruptionBanner } from "./DisruptionBanner";
+import { HomeNotices } from "./HomeNotices";
+import { ImportView } from "./PlacesShare";
+import { BottomSheet } from "./BottomSheet";
 import { ServiceWorkerRegister } from "./ServiceWorkerRegister";
 import { StopHeader } from "./StopHeader";
 import { WeatherBar } from "./WeatherBar";
 import { ConnectionsSheet } from "./sheets/ConnectionsSheet";
+import { DeparturesSheet } from "./sheets/DeparturesSheet";
 import { DisruptionsSheet } from "./sheets/DisruptionsSheet";
+import { SearchSheet } from "./sheets/SearchSheet";
+import { TrafficSheet } from "./sheets/TrafficSheet";
 import { LocationSheet } from "./sheets/LocationSheet";
 import { NightSheet } from "./sheets/NightSheet";
 import { ParkingSheet } from "./sheets/ParkingSheet";
@@ -27,10 +36,12 @@ import { RescueSheet } from "./sheets/RescueSheet";
 import { SettingsSheet } from "./sheets/SettingsSheet";
 import { TicketSheet } from "./sheets/TicketSheet";
 
-type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | null;
+type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "departures" | "import" | null;
 
 export function BrnoGoApp() {
   const { settings, loaded, save, update } = useSettings();
+  const mine = useMyPlaces();
+  const [incoming, setIncoming] = useState<Amenity[] | null>(null);
   const now = useNow(15_000);
   const location = useLocation(settings.locationMode, settings.simulatedPlaceId);
   const stopsApi = useApi<StopsResponse>("/api/stops");
@@ -54,6 +65,19 @@ export function BrnoGoApp() {
     const action = new URLSearchParams(window.location.search).get("action");
     if (action === "night") setSheet("night");
     if (action === "ticket") setSheet("ticket");
+    if (action === "search") setSheet("search");
+    // sdílená místa z odkazu / QR kódu (?mista=…)
+    const shared = new URLSearchParams(window.location.search).get("mista");
+    if (shared) {
+      const places = decodePlaces(shared);
+      if (places?.length) {
+        setIncoming(places);
+        setSheet("import");
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete("mista");
+      window.history.replaceState(null, "", url.toString());
+    }
     const on = () => setOnline(navigator.onLine);
     on();
     window.addEventListener("online", on);
@@ -115,6 +139,8 @@ export function BrnoGoApp() {
   }, [connectionLines, selected, settings.destinations, stops]);
 
   const relevantDisruptions = useMemo(() => (disruptionsApi.data?.items ?? []).filter((d) => d.lines.some((l) => relevantLines.has(l))), [disruptionsApi.data, relevantLines]);
+  const activeDisruptions = useMemo(() => relevantDisruptions.filter((d) => !d.upcoming), [relevantDisruptions]);
+  const upcomingDisruptions = useMemo(() => relevantDisruptions.filter((d) => d.upcoming), [relevantDisruptions]);
 
   const closeSheet = useCallback(() => setSheet(null), []);
   const onLines = useCallback((lines: string[]) => setConnectionLines((prev) => (lines.every((l) => prev.includes(l)) ? prev : [...new Set([...prev, ...lines])])), []);
@@ -158,7 +184,16 @@ export function BrnoGoApp() {
       </header>
 
       <main className="space-y-4 px-4 pt-3">
-        <DisruptionBanner items={relevantDisruptions} onOpen={() => setSheet("disruptions")} />
+        <button
+          type="button"
+          onClick={() => setSheet("search")}
+          className="flex w-full items-center gap-3 rounded-2xl border border-line/70 bg-card px-4 py-3 text-left shadow-card transition active:scale-[.99]"
+        >
+          <Search className="h-5 w-5 text-accent" />
+          <span className="flex-1 text-[15px] font-semibold text-muted">Kam pojedeš? Hledat spojení…</span>
+        </button>
+
+        <DisruptionBanner items={activeDisruptions} onOpen={() => setSheet("disruptions")} />
 
         <StopHeader
           selected={selected}
@@ -175,6 +210,7 @@ export function BrnoGoApp() {
             if (settings.manualStopId) update({ manualStopId: null });
           }}
           onLocationClick={() => setSheet("location")}
+          onDepartures={() => setSheet("departures")}
         />
 
         {stopsApi.error && !stopsApi.data && (
@@ -201,6 +237,8 @@ export function BrnoGoApp() {
             setSheet("connections");
           }}
         />
+
+        <HomeNotices upcoming={upcomingDisruptions} pass={settings.pass} now={now} onDisruptions={() => setSheet("disruptions")} onPass={() => setSheet("ticket")} />
 
         <button
           type="button"
@@ -239,7 +277,40 @@ export function BrnoGoApp() {
       />
       <NightSheet open={sheet === "night"} onClose={closeSheet} home={home} position={position} stopId={selected?.stop.id ?? null} now={now} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} />
       <ParkingSheet open={sheet === "parking"} onClose={closeSheet} position={position} now={now} />
-      <RescueSheet open={sheet === "rescue"} onClose={closeSheet} position={position} stops={stops} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} />
+      <RescueSheet open={sheet === "rescue"} onClose={closeSheet} position={position} stops={stops} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} mine={mine} />
+      <TrafficSheet open={sheet === "traffic"} onClose={closeSheet} position={position} now={now} />
+      <DeparturesSheet open={sheet === "departures"} onClose={closeSheet} stop={selected?.stop ?? null} now={now} />
+      <SearchSheet
+        open={sheet === "search"}
+        onClose={closeSheet}
+        stops={stops}
+        position={location.position}
+        currentStop={selected?.stop ?? null}
+        weights={settings.weights}
+        walkSpeedKmh={settings.walkSpeedKmh}
+        detour={settings.detour}
+        style={settings.travelStyle}
+        onStyleChange={(s) => update({ travelStyle: s })}
+      />
+      <BottomSheet open={sheet === "import"} onClose={() => (setIncoming(null), closeSheet())} title="Sdílená místa">
+        {typeof navigator !== "undefined" && /iPhone|iPad/.test(navigator.userAgent) && !window.matchMedia("(display-mode: standalone)").matches && (
+          <p className="mb-3 rounded-2xl bg-card-2 p-3 text-xs text-muted">
+            Otevřelo se to v Safari. Pokud máš BrnoGo na ploše, naskenuj QR kód raději přímo v aplikaci (WC & pítka → Moje → Načíst QR) – Safari a aplikace na ploše mají na iPhonu oddělená data.
+          </p>
+        )}
+        {incoming && (
+          <ImportView
+            places={incoming}
+            existing={mine.places}
+            onCancel={() => (setIncoming(null), closeSheet())}
+            onConfirm={(p) => {
+              mine.addMany(p);
+              setIncoming(null);
+              setSheet("rescue");
+            }}
+          />
+        )}
+      </BottomSheet>
       <TicketSheet
         open={sheet === "ticket"}
         onClose={closeSheet}

@@ -20,12 +20,18 @@ const query = z.object({
   detour: z.coerce.number().min(1).max(2).default(1.25),
   at: z.coerce.number().int().positive().optional(),
   style: z.enum(TRAVEL_STYLES).default("balanced"),
+  /** čárkou oddělená ID cílových zastávek (volitelné) */
+  toStops: z
+    .string()
+    .max(600)
+    .optional()
+    .transform((v) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 6) : [])),
 });
 
 export async function GET(req: Request) {
   const q = parseQuery(req.url, query);
   if (!q.ok) return q.res;
-  const { from, toLat, toLon, limit, speed, detour, at, style } = q.data;
+  const { from, toLat, toLon, limit, speed, detour, at, style, toStops } = q.data;
   const styleParams = TRAVEL_STYLE_PARAMS[style];
   const nowMs = at ?? Date.now();
   const { index } = await getNetwork();
@@ -39,7 +45,7 @@ export async function GET(req: Request) {
   }
 
   const distance = haversine(fromStop, target);
-  const walkOnlyMin = distance <= 700 ? Math.ceil(walkMinutes(distance, speed, detour)) : null;
+  const walkOnlyMin = distance <= 700 && !toStops.includes(from) ? Math.ceil(walkMinutes(distance, speed, detour)) : null;
   const connections = findConnections(index, from, target, {
     ...DEFAULT_ROUTE_OPTIONS,
     nowMs,
@@ -50,6 +56,7 @@ export async function GET(req: Request) {
     transferPenaltyMin: styleParams.transferPenaltyMin,
     transferWalkFactor: styleParams.transferWalkFactor,
     transferBufferMin: styleParams.transferBufferMin,
+    targetStopIds: toStops,
     departuresPerPattern: style === "rush" ? 6 : DEFAULT_ROUTE_OPTIONS.departuresPerPattern,
   });
 
