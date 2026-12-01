@@ -6,7 +6,7 @@ import { Unzip, UnzipInflate, unzipSync } from "fflate";
 import { inBrno } from "../geo";
 import { cleanStopName, slugify } from "../slug";
 import { dayTypeFor, isCzechHoliday, pragueParts, type DayType } from "../time";
-import type { Mode, Stop } from "../types";
+import type { Mode, Platform, Stop } from "../types";
 import { annotateStops } from "./fallback";
 import { isNightLine, modeFromRouteType, type NetworkData, type Pattern } from "./model";
 
@@ -192,11 +192,11 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
 
   // zastávky
   const stopRows = read("stops.txt");
-  const stopById = new Map<string, { name: string; lat: number; lon: number; parent: string }>();
+  const stopById = new Map<string, { name: string; lat: number; lon: number; parent: string; code: string }>();
   for (const s of stopRows) {
     const lat = Number(s.stop_lat);
     const lon = Number(s.stop_lon);
-    stopById.set(s.stop_id, { name: cleanStopName(s.stop_name), lat, lon, parent: s.parent_station || "" });
+    stopById.set(s.stop_id, { name: cleanStopName(s.stop_name), lat, lon, parent: s.parent_station || "", code: (s.platform_code || "").trim() });
   }
 
   const found = streamCsv(zip, "stop_times.txt", (cells, h) => {
@@ -225,12 +225,13 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
     return key;
   };
 
-  const patternMap = new Map<string, { route: string; headsign: string; stations: string[]; offsets: number[]; times: Record<DayType, number[]> }>();
+  const patternMap = new Map<string, { route: string; headsign: string; stations: string[]; stopIds: string[]; offsets: number[]; times: Record<DayType, number[]> }>();
   const counted = new Set<string>();
   for (const trip of trips.values()) {
     if (trip.stops.length < 2) continue;
     trip.stops.sort((a, b) => a.seq - b.seq);
     const seq: string[] = [];
+    const ids: string[] = [];
     const offs: number[] = [];
     const start = trip.stops[0].dep;
     for (const st of trip.stops) {
@@ -238,13 +239,14 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
       if (!stationKey) continue;
       if (seq[seq.length - 1] === stationKey) continue;
       seq.push(stationKey);
+      ids.push(st.stop);
       offs.push(Math.round(st.dep - start));
     }
     if (seq.length < 2) continue;
-    const key = `${trip.route}|${seq.join(">")}|${offs.join(",")}`;
+    const key = `${trip.route}|${ids.join(">")}|${offs.join(",")}`;
     let pat = patternMap.get(key);
     if (!pat) {
-      pat = { route: trip.route, headsign: trip.headsign, stations: seq, offsets: offs, times: { wd: [], sat: [], sun: [] } };
+      pat = { route: trip.route, headsign: trip.headsign, stations: seq, stopIds: ids, offsets: offs, times: { wd: [], sat: [], sun: [] } };
       patternMap.set(key, pat);
     }
     for (const d of trip.days) pat.times[d].push(Math.round(start));
@@ -273,17 +275,33 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
   }
 
   const patterns: Pattern[] = [];
+  const platforms: Platform[] = [];
+  const platformIndex = new Map<string, number>();
+  const platformOf = (stopId: string): number => {
+    const known = platformIndex.get(stopId);
+    if (known !== undefined) return known;
+    const s = stopById.get(stopId);
+    if (!s || !Number.isFinite(s.lat)) return -1;
+    // Kordis kóduje stanoviště v ID (např. U123Z2) – použij platform_code, jinak číslo za „Z“
+    const code = s.code || /Z(\d+)[A-Z]?$/i.exec(stopId)?.[1] || null;
+    const i = platforms.length;
+    platforms.push({ code, approximate: false, lat: Number(s.lat.toFixed(6)), lon: Number(s.lon.toFixed(6)) });
+    platformIndex.set(stopId, i);
+    return i;
+  };
   let n = 0;
   for (const pat of patternMap.values()) {
     const route = routes.get(pat.route);
     if (!route) continue;
     const idxs: number[] = [];
     const offs: number[] = [];
+    const plats: number[] = [];
     pat.stations.forEach((key, i) => {
       const st = stations.get(key);
       if (st && st.index >= 0) {
         idxs.push(st.index);
         offs.push(pat.offsets[i]);
+        plats.push(platformOf(pat.stopIds[i]));
       }
     });
     if (idxs.length < 2) continue;
@@ -297,6 +315,7 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
       headsign: pat.headsign ? cleanStopName(pat.headsign) : stops[idxs[idxs.length - 1]].name,
       stops: idxs,
       offsets: offs.map((o) => o - base),
+      platforms: plats,
       times: { wd: uniqSorted(pat.times.wd), sat: uniqSorted(pat.times.sat), sun: uniqSorted(pat.times.sun) },
     });
   }
@@ -313,5 +332,5 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
   for (const p of patterns) p.stops = p.stops.map((i) => remap.get(i)!);
   annotateStops(finalStops, patterns);
 
-  return { source: "gtfs", generatedAt: new Date().toISOString(), origin: opts.origin, stops: finalStops, patterns };
+  return { source: "gtfs", generatedAt: new Date().toISOString(), origin: opts.origin, stops: finalStops, platforms, patterns };
 }

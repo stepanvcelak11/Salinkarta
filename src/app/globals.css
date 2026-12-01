@@ -81,3 +81,13 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Leaflet – tmavý režim mapových dlaždic */
+@media (prefers-color-scheme: dark) {
+  .platform-map .leaflet-tile-pane {
+    filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+  }
+}
+.platform-map .leaflet-control-attribution {
+  font-size: 9px;
+}

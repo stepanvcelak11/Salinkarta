@@ -21,7 +21,7 @@ let enriched = false;
 
 function valid(data: unknown): data is NetworkData {
   const d = data as NetworkData;
-  return !!d && Array.isArray(d.stops) && Array.isArray(d.patterns) && d.stops.length > 0 && d.patterns.length > 0;
+  return !!d && Array.isArray(d.stops) && Array.isArray(d.patterns) && Array.isArray(d.platforms) && d.stops.length > 0 && d.patterns.length > 0;
 }
 
 async function readJson(file: string): Promise<{ data: NetworkData; mtime: number } | null> {

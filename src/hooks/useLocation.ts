@@ -34,18 +34,24 @@ export function useLocation(mode: "gps" | "simulated", simulatedPlaceId: string)
       return;
     }
     setStatus((s) => (s === "ok" ? s : "pending"));
-    const id = navigator.geolocation.watchPosition(
-      (pos) => {
-        setPosition({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-        setAccuracy(Math.round(pos.coords.accuracy));
-        setStatus("ok");
-      },
-      (err) => {
-        setStatus(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable");
-      },
-      { enableHighAccuracy: true, maximumAge: 15_000, timeout: 15_000 },
-    );
-    return () => navigator.geolocation.clearWatch(id);
+    let active = true;
+    const onPos = (pos: GeolocationPosition) => {
+      if (!active) return;
+      setPosition({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+      setAccuracy(Math.round(pos.coords.accuracy));
+      setStatus("ok");
+    };
+    const onErr = (err: GeolocationPositionError) => {
+      if (!active) return;
+      setStatus((s) => (s === "ok" && err.code !== err.PERMISSION_DENIED ? s : err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"));
+    };
+    // rychlá první poloha (i z mezipaměti), pak průběžné sledování
+    navigator.geolocation.getCurrentPosition(onPos, onErr, { enableHighAccuracy: false, maximumAge: 60_000, timeout: 10_000 });
+    const id = navigator.geolocation.watchPosition(onPos, onErr, { enableHighAccuracy: true, maximumAge: 15_000, timeout: 20_000 });
+    return () => {
+      active = false;
+      navigator.geolocation.clearWatch(id);
+    };
   }, [mode, simulatedPlaceId, attempt]);
 
   const retry = useCallback(() => setAttempt((a) => a + 1), []);

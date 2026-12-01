@@ -1,14 +1,23 @@
 "use client";
 
-import { ArrowRight, Clock, Footprints, Repeat } from "lucide-react";
+import { ArrowRight, Clock, Footprints, Map as MapIcon, Repeat } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useState } from "react";
 import { formatClock, formatIn } from "@/lib/time";
-import type { Connection } from "@/lib/types";
+import type { Connection, LatLon } from "@/lib/types";
 import { CatchBadge } from "./CatchBadge";
 import { LineBadge } from "./LineBadge";
 
+const PlatformMap = dynamic(() => import("./PlatformMap").then((m) => m.PlatformMap), {
+  ssr: false,
+  loading: () => <div className="h-52 animate-pulse rounded-xl bg-card-2" />,
+});
+
 /** Jeden spoj: linka, směr, odjezd, případný přestup, příchod do cíle a štítek „Stíhám to?“. */
-export function ConnectionCard({ connection, walkMin, now }: { connection: Connection; walkMin: number; now: number }) {
+export function ConnectionCard({ connection, walkMin, now, user }: { connection: Connection; walkMin: number; now: number; user: LatLon | null }) {
+  const [showMap, setShowMap] = useState(false);
   const first = connection.legs[0];
+  const platform = first.fromPlatform;
   const delay = first.delayMin;
   const realDeparture = first.departure + Math.max(0, delay ?? 0) * 60_000;
   const minutesTo = (realDeparture - now) / 60_000;
@@ -45,7 +54,8 @@ export function ConnectionCard({ connection, walkMin, now }: { connection: Conne
                   </>
                 ) : (
                   <>
-                    přestup {formatClock(leg.departure)} → <b>{leg.toStopName}</b>
+                    přestup {formatClock(leg.departure)}
+                    {leg.fromPlatform?.code ? ` (nást. ${leg.fromPlatform.code})` : ""} → <b>{leg.toStopName}</b>
                   </>
                 )}
               </span>
@@ -66,6 +76,25 @@ export function ConnectionCard({ connection, walkMin, now }: { connection: Conne
           )}
         </span>
       </div>
+
+      {platform && (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => setShowMap((v) => !v)}
+            className="btn-soft min-h-10 w-full text-sm"
+            aria-expanded={showMap}
+          >
+            <MapIcon className="h-4 w-4" />
+            {platform.code ? `Nástupiště ${platform.code}` : "Nástupiště"} · {showMap ? "skrýt mapu" : "ukázat na mapě"}
+          </button>
+          {showMap && (
+            <div className="mt-2 animate-fade-in">
+              <PlatformMap platform={platform} stopName={first.fromStopName} line={first.line} mode={first.mode} night={first.night} user={user} />
+            </div>
+          )}
+        </div>
+      )}
     </article>
   );
 }

@@ -1,6 +1,6 @@
 import { haversine, walkMinutes } from "../geo";
 import type { Connection, LatLon, NightOption } from "../types";
-import { DEFAULT_ROUTE_OPTIONS, findConnections, nextTrips, targetStops, type NetworkIndex } from "./router";
+import { DEFAULT_ROUTE_OPTIONS, findConnections, nextTrips, platformAt, targetStops, type NetworkIndex } from "./router";
 import { dayTypeFor, pragueMidnight, pragueMinutes } from "../time";
 
 export interface NightQuery {
@@ -13,6 +13,7 @@ export interface NightQuery {
 }
 
 const MAX_WALK_ACCESS_M = 1500;
+const HUB_ID = "hlavni-nadrazi";
 
 function days(nowMs: number) {
   return [-1, 0, 1].map((shift) => {
@@ -68,9 +69,15 @@ export function findNightOptions(idx: NetworkIndex, q: NightQuery): NightOption[
     }
     const walkAccess = boardDist <= MAX_WALK_ACCESS_M;
     if (!walkAccess) {
-      boardPos = 0;
-      boardDist = haversine(q.position, data.stops[pattern.stops[0]]);
+      // přestupní uzel: Hlavní nádraží (centrum nočního rozjezdu), jinak nejbližší zastávka linky
+      const hubPos = pattern.stops.slice(0, exitPos).findIndex((s) => data.stops[s].id === HUB_ID);
+      if (hubPos >= 0) {
+        boardPos = hubPos;
+        boardDist = haversine(q.position, data.stops[pattern.stops[hubPos]]);
+      }
     }
+    // nesmysl: jet nejdřív za domov a pak se noční linkou vracet
+    if (!walkAccess && haversine(q.position, data.stops[pattern.stops[boardPos]]) >= haversine(q.position, q.home)) return;
     const boardStop = data.stops[pattern.stops[boardPos]];
     const exitStop = data.stops[pattern.stops[exitPos]];
     const trips = nextTrips(pattern, boardPos, q.nowMs, serviceDays, 8, horizonMs);
@@ -91,6 +98,7 @@ export function findNightOptions(idx: NetworkIndex, q: NightQuery): NightOption[
         arrival: arr,
         delayMin: null,
         stopsCount: exitPos - boardPos,
+        fromPlatform: platformAt(idx, pattern, boardPos),
       };
       const base = {
         id: `${pattern.id}@${dep}`,
@@ -123,6 +131,7 @@ export function findNightOptions(idx: NetworkIndex, q: NightQuery): NightOption[
           horizonMin: Math.round((horizonMs - q.nowMs) / 60_000),
           departuresPerPattern: 40,
           targetRadiusM: 150,
+          maxSpreadMin: Infinity,
           walkSpeedKmh: q.walkSpeedKmh,
           detour: q.detour,
         });

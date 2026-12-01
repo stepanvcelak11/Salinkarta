@@ -79,6 +79,11 @@ export function nextTrips(pattern: Pattern, pos: number, fromMs: number, days: S
   return uniq.slice(0, count);
 }
 
+export function platformAt(idx: NetworkIndex, pattern: Pattern, pos: number) {
+  const i = pattern.platforms?.[pos] ?? -1;
+  return i >= 0 ? (idx.data.platforms[i] ?? null) : null;
+}
+
 function makeLeg(idx: NetworkIndex, p: number, fromPos: number, toPos: number, trip: Trip): Leg {
   const pattern = idx.data.patterns[p];
   const from = idx.data.stops[pattern.stops[fromPos]];
@@ -96,6 +101,7 @@ function makeLeg(idx: NetworkIndex, p: number, fromPos: number, toPos: number, t
     arrival: trip.start + pattern.offsets[toPos] * 60_000,
     delayMin: null,
     stopsCount: toPos - fromPos,
+    fromPlatform: platformAt(idx, pattern, fromPos),
   };
 }
 

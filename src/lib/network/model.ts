@@ -1,4 +1,4 @@
-import type { DataSource, Mode, Stop } from "../types";
+import type { DataSource, Mode, Platform, Stop } from "../types";
 import type { DayType } from "../time";
 
 /** Vzor trasy – posloupnost zastávek se shodnými jízdními dobami. */
@@ -12,6 +12,8 @@ export interface Pattern {
   stops: number[];
   /** minuty od výjezdu spoje k odjezdu z dané zastávky */
   offsets: number[];
+  /** index do NetworkData.platforms pro každou pozici (-1 = neznámé) */
+  platforms: number[];
   /** výjezdy z první zastávky v minutách od půlnoci provozního dne (mohou přesáhnout 1440) */
   times: Record<DayType, number[]>;
 }
@@ -22,6 +24,7 @@ export interface NetworkData {
   /** odkud data pocházejí (např. URL feedu) */
   origin: string;
   stops: Stop[];
+  platforms: Platform[];
   patterns: Pattern[];
 }
 

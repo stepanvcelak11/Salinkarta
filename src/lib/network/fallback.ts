@@ -1,7 +1,7 @@
 import { FALLBACK_LINES, FALLBACK_STOPS, PROFILE_SPEED, SCHEDULE_PROFILES } from "../data/fallback-network";
 import { haversine } from "../geo";
 import { slugify } from "../slug";
-import type { Mode, Stop } from "../types";
+import type { Mode, Platform, Stop } from "../types";
 import type { DayType } from "../time";
 import { isNightLine, type NetworkData, type Pattern } from "./model";
 
@@ -32,6 +32,8 @@ export function buildFallbackNetwork(): NetworkData {
   }));
   const indexByName = new Map(FALLBACK_STOPS.map((s, i) => [s.name, i]));
   const patterns: Pattern[] = [];
+  const platforms: Platform[] = [];
+  const platformKey = new Map<string, number>();
 
   for (const def of FALLBACK_LINES) {
     const idx = def.stops.map((name) => {
@@ -56,6 +58,17 @@ export function buildFallbackNetwork(): NetworkData {
         sat: departures(bands.sat, phase + dir * 3),
         sun: departures(bands.sun, phase + dir * 3),
       };
+      const platformIdx = seq.map((s, i) => {
+        const pl = approxPlatform(stops, seq, i);
+        const key = `${pl.lat.toFixed(5)},${pl.lon.toFixed(5)}`;
+        let k = platformKey.get(key);
+        if (k === undefined) {
+          k = platforms.length;
+          platforms.push(pl);
+          platformKey.set(key, k);
+        }
+        return k;
+      });
       patterns.push({
         id: `${def.line}-${dir}`,
         line: def.line,
@@ -64,6 +77,7 @@ export function buildFallbackNetwork(): NetworkData {
         headsign: stops[seq[seq.length - 1]].name,
         stops: seq,
         offsets,
+        platforms: platformIdx,
         times,
       });
     }
@@ -75,8 +89,27 @@ export function buildFallbackNetwork(): NetworkData {
     generatedAt: new Date().toISOString(),
     origin: "Záložní model sítě BrnoGo",
     stops,
+    platforms,
     patterns,
   };
+}
+
+/**
+ * Přibližná poloha nástupiště: 12 m vpravo od osy jízdy (v ČR se jezdí vpravo),
+ * takže protisměrná nástupiště leží na opačných stranách ulice.
+ */
+function approxPlatform(stops: Stop[], seq: number[], i: number): Platform {
+  const here = stops[seq[i]];
+  const prev = stops[seq[Math.max(0, i - 1)]];
+  const next = stops[seq[Math.min(seq.length - 1, i + 1)]];
+  const mPerLat = 111_320;
+  const mPerLon = 111_320 * Math.cos((here.lat * Math.PI) / 180);
+  const dx = (next.lon - prev.lon) * mPerLon;
+  const dy = (next.lat - prev.lat) * mPerLat;
+  const len = Math.hypot(dx, dy) || 1;
+  const rx = dy / len;
+  const ry = -dx / len;
+  return { code: null, approximate: true, lat: here.lat + (ry * 12) / mPerLat, lon: here.lon + (rx * 12) / mPerLon };
 }
 
 const LINE_COLLATOR = new Intl.Collator("cs", { numeric: true });

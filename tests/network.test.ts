@@ -24,6 +24,8 @@ describe("záložní síť", () => {
     expect(res.length).toBeGreaterThan(0);
     expect(res.length).toBeLessThanOrEqual(4);
     expect(res[0].legs[0].fromStopId).toBe("ceska");
+    expect(res[0].legs[0].fromPlatform).not.toBeNull();
+    expect(res[0].legs[0].fromPlatform!.approximate).toBe(true);
     expect(res.some((c) => c.transfers === 0)).toBe(true);
     for (const c of res) expect(c.departure).toBeGreaterThanOrEqual(wedMorning);
   });
@@ -49,6 +51,16 @@ describe("záložní síť", () => {
     const opts = findNightOptions(idx, { position: { lat: 49.21068, lon: 16.68356 }, originStopId: "lisen-mifkova", home: { lat: 49.23016, lon: 16.57622 }, nowMs: night, walkSpeedKmh: 4.8, detour: 1.25 });
     expect(opts.length).toBeGreaterThan(0);
     expect(opts[0].access.kind).toBe("transit");
+    expect(opts[0].boardStop.id).toBe("hlavni-nadrazi");
+    // dojezd na uzel má být co nejpozději (ne hodiny předem)
+    expect(opts[0].nightLeg.departure - opts[0].leaveBy).toBeLessThan(60 * 60_000);
+  });
+
+  it("odpoledne z Mendlova náměstí domů do KP nejede přes Řečkovice zpět", () => {
+    const t = Date.UTC(2026, 11, 2, 13, 45);
+    const opts = findNightOptions(idx, { position: { lat: 49.1918, lon: 16.5941 }, originStopId: "mendlovo-namesti", home: { lat: 49.23395, lon: 16.59312 }, nowMs: t, walkSpeedKmh: 4.8, detour: 1.25 });
+    expect(opts.length).toBeGreaterThan(0);
+    for (const o of opts) expect(o.boardStop.id).not.toBe("reckovice");
   });
 
   it("poslední denní spoj", () => {
@@ -64,7 +76,7 @@ describe("GTFS parser", () => {
   it("zpracuje minimální feed", () => {
     const files = {
       "stops.txt": strToU8(
-        'stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station\nA1,"Brno, Česká",49.1987,16.6051,0,\nA2,"Brno, Česká",49.1985,16.6053,0,\nB1,Hlavní nádraží,49.1907,16.6125,0,\nC1,Mendlovo náměstí,49.1915,16.5935,0,\nX1,Praha,50.08,14.43,0,\n',
+        'stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code\nA1,"Brno, Česká",49.1987,16.6051,0,,A\nA2,"Brno, Česká",49.1985,16.6053,0,,B\nB1,Hlavní nádraží,49.1907,16.6125,0,,\nC1,Mendlovo náměstí,49.1915,16.5935,0,,\nX1,Praha,50.08,14.43,0,,\n',
       ),
       "routes.txt": strToU8("route_id,route_short_name,route_type\nR1,1,0\nR25,25,3\nR101,101,3\nRN,N89,3\n"),
       "trips.txt": strToU8("route_id,service_id,trip_id,trip_headsign\nR1,S,T1,Hlavní nádraží\nR1,S,T2,Hlavní nádraží\nR25,S,T3,Mendlovo náměstí\nR101,S,T4,Praha\nRN,S,T5,Mendlovo náměstí\n"),
@@ -79,14 +91,17 @@ describe("GTFS parser", () => {
     const ceska = net.stops.find((s) => s.id === "ceska")!;
     expect(ceska.name).toBe("Česká");
     expect(ceska.modes).toEqual(["tram"]);
-    const p1 = net.patterns.find((p) => p.line === "1")!;
-    expect(p1.times.wd).toEqual([480, 490]);
-    expect(p1.times.sat).toEqual([]);
+    const p1s = net.patterns.filter((p) => p.line === "1");
+    expect(p1s.flatMap((p) => p.times.wd).sort()).toEqual([480, 490]);
+    const codes = p1s.map((p) => net.platforms[p.platforms[0]].code).sort();
+    expect(codes).toEqual(["A", "B"]);
     expect(net.patterns.find((p) => p.line === "25")!.mode).toBe("trolleybus");
     expect(net.patterns.some((p) => p.line === "101")).toBe(false);
     const n89 = net.patterns.find((p) => p.line === "N89")!;
     expect(n89.night).toBe(true);
     expect(n89.times.wd).toEqual([1470]);
+    const p1 = p1s[0];
+    expect(p1.times.sat).toEqual([]);
     const mendlak = net.stops.find((s) => s.id === "mendlovo-namesti")!;
     expect(mendlak.modes).toEqual(["trolleybus"]); // noční linky prioritu neovlivňují
   });

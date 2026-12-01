@@ -15,6 +15,14 @@ export interface Stop extends LatLon {
   lines: string[];
 }
 
+/** Nástupiště (stanoviště) zastávky. */
+export interface Platform extends LatLon {
+  /** označení nástupiště (např. „A“, „2“), pokud ho zdroj uvádí */
+  code: string | null;
+  /** poloha je jen odhadnutá (záložní model) */
+  approximate: boolean;
+}
+
 export type DataSource = "gtfs" | "fallback";
 
 export interface StopsResponse {
@@ -41,6 +49,8 @@ export interface Leg {
   /** zpoždění v minutách (odhad z polohy vozů), null = neznámé */
   delayMin: number | null;
   stopsCount: number;
+  /** nástupiště, ze kterého spoj odjíždí */
+  fromPlatform: Platform | null;
 }
 
 export interface Connection {

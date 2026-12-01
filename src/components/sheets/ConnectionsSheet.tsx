@@ -1,0 +1,91 @@
+"use client";
+
+import { Footprints, RefreshCw, WifiOff } from "lucide-react";
+import { useEffect } from "react";
+import { useApi } from "@/hooks/useApi";
+import type { Destination } from "@/lib/settings";
+import type { ConnectionsResponse, LatLon, Stop } from "@/lib/types";
+import { BottomSheet } from "../BottomSheet";
+import { ConnectionCard, ConnectionSkeleton } from "../ConnectionCard";
+import { DestinationIcon } from "../DestinationIcon";
+import { SourceNote } from "../SourceNote";
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  destination: Destination | null;
+  stop: Stop | null;
+  user: LatLon | null;
+  walkMin: number;
+  now: number;
+  walkSpeedKmh: number;
+  detour: number;
+  onLines: (lines: string[]) => void;
+}
+
+/** Nejbližší 3–4 spoje z vybrané zastávky do cíle včetně „Stíhám to?“ a mapy nástupiště. */
+export function ConnectionsSheet({ open, onClose, destination, stop, user, walkMin, now, walkSpeedKmh, detour, onLines }: Props) {
+  const url =
+    open && destination && stop
+      ? `/api/connections?${new URLSearchParams({
+          from: stop.id,
+          toLat: String(destination.lat),
+          toLon: String(destination.lon),
+          limit: "4",
+          speed: String(walkSpeedKmh),
+          detour: String(detour),
+        })}`
+      : null;
+  const { data, error, loading, offline, reload } = useApi<ConnectionsResponse>(url, 60_000);
+
+  useEffect(() => {
+    const lines = data?.connections.flatMap((c) => c.legs.map((l) => l.line)) ?? [];
+    if (lines.length) onLines(lines);
+  }, [data, onLines]);
+
+  return (
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      tall
+      title={
+        destination ? (
+          <span className="flex items-center gap-2">
+            <DestinationIcon icon={destination.icon} className="h-6 w-6 text-accent" /> {destination.label}
+          </span>
+        ) : (
+          "Spoje"
+        )
+      }
+      subtitle={stop && destination ? `z ${stop.name} → ${destination.placeName} · na zastávku ${Math.max(0, Math.ceil(walkMin))} min chůze` : undefined}
+      footer={
+        <button type="button" className="btn-soft w-full" onClick={reload} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Obnovit
+        </button>
+      }
+    >
+      <div className="space-y-3" aria-live="polite">
+        {offline && (
+          <p className="flex items-center gap-2 rounded-xl bg-card-2 p-3 text-sm text-muted">
+            <WifiOff className="h-4 w-4" /> Offline – zobrazuji naposledy stažené spoje.
+          </p>
+        )}
+        {data && data.walkOnlyMin !== null && (
+          <p className="flex items-center gap-2 rounded-xl bg-ok/10 p-3 text-sm font-semibold text-ok">
+            <Footprints className="h-4 w-4" /> Cíl je blízko – pěšky to máš asi za {data.walkOnlyMin} min.
+          </p>
+        )}
+        {loading && !data && [0, 1, 2].map((i) => <ConnectionSkeleton key={i} />)}
+        {error && !data && (
+          <div className="card p-4 text-sm">
+            <p className="font-semibold">Spoje se nepodařilo načíst.</p>
+            <p className="mt-1 text-muted">{error}</p>
+          </div>
+        )}
+        {data?.connections.map((c) => <ConnectionCard key={c.id} connection={c} walkMin={walkMin} now={now} user={user} />)}
+        {data && data.connections.length === 0 && data.message && <p className="card p-4 text-sm text-muted">{data.message}</p>}
+        {data && <SourceNote source={data.source} />}
+      </div>
+    </BottomSheet>
+  );
+}
