@@ -31,10 +31,13 @@ function Vehicle({ v, flip, className, style }: { v: VehicleDef; flip: boolean; 
   const D = v.Draw;
   return (
     <div className={`absolute ${className}`} style={{ width: v.w, height: heightOf(v), ["--w" as string]: `${v.w}px`, ...style }}>
-      <div className="splash-bounce h-full w-full" style={flip ? { transform: "scaleX(-1)" } : undefined}>
-        <FlipContext.Provider value={flip}>
-          <D />
-        </FlipContext.Provider>
+      {/* zrcadlení musí být na samostatném obalu – animace „splash-bounce“ přepisuje transform svého prvku */}
+      <div className="h-full w-full" style={flip ? { transform: "scaleX(-1)" } : undefined}>
+        <div className="splash-bounce h-full w-full">
+          <FlipContext.Provider value={flip}>
+            <D />
+          </FlipContext.Provider>
+        </div>
       </div>
     </div>
   );
