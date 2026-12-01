@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, MoonStar, Search, WifiOff } from "lucide-react";
+import { ChevronRight, Map as MapIcon, MoonStar, Search, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { useLocation } from "@/hooks/useLocation";
@@ -36,7 +36,7 @@ import { RescueSheet } from "./sheets/RescueSheet";
 import { SettingsSheet } from "./sheets/SettingsSheet";
 import { TicketSheet } from "./sheets/TicketSheet";
 
-type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "departures" | "import" | null;
+type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "departures" | "import" | null;
 
 export function BrnoGoApp() {
   const { settings, loaded, save, update } = useSettings();
@@ -184,14 +184,20 @@ export function BrnoGoApp() {
       </header>
 
       <main className="space-y-4 px-4 pt-3">
-        <button
-          type="button"
-          onClick={() => setSheet("search")}
-          className="flex w-full items-center gap-3 rounded-2xl border border-line/70 bg-card px-4 py-3 text-left shadow-card transition active:scale-[.99]"
-        >
-          <Search className="h-5 w-5 text-accent" />
-          <span className="flex-1 text-[15px] font-semibold text-muted">Kam pojedeš? Hledat spojení…</span>
-        </button>
+        <div className="flex w-full items-stretch overflow-hidden rounded-2xl border border-line/70 bg-card shadow-card">
+          <button type="button" onClick={() => setSheet("search")} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition active:bg-card-2">
+            <Search className="h-5 w-5 shrink-0 text-accent" />
+            <span className="truncate text-[15px] font-semibold text-muted">Kam pojedeš? Hledat spojení…</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSheet("searchMap")}
+            className="flex shrink-0 items-center gap-1.5 border-l border-line/70 px-3.5 text-xs font-bold text-accent transition active:bg-card-2"
+            aria-label="Vybrat cíl na mapě"
+          >
+            <MapIcon className="h-5 w-5" /> Mapa
+          </button>
+        </div>
 
         <DisruptionBanner items={activeDisruptions} onOpen={() => setSheet("disruptions")} />
 
@@ -282,7 +288,8 @@ export function BrnoGoApp() {
       <TrafficSheet open={sheet === "traffic"} onClose={closeSheet} position={position} now={now} />
       <DeparturesSheet open={sheet === "departures"} onClose={closeSheet} stop={selected?.stop ?? null} now={now} />
       <SearchSheet
-        open={sheet === "search"}
+        open={sheet === "search" || sheet === "searchMap"}
+        startOnMap={sheet === "searchMap"}
         onClose={closeSheet}
         stops={stops}
         position={location.position}

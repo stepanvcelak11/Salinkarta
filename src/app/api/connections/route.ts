@@ -21,21 +21,23 @@ const query = z.object({
   detour: z.coerce.number().min(1).max(2).default(1.25),
   at: z.coerce.number().int().positive().optional(),
   style: z.enum(TRAVEL_STYLES).default("balanced"),
-  /** čárkou oddělená ID cílových zastávek (volitelné) */
   /** poloha uživatele – zkusí se i okolní zastávky (start z více zastávek) */
   fromLat: latSchema.optional(),
   fromLon: lonSchema.optional(),
+  /** minuty chůze na hlavní zastávku, které už jsou započtené v `at` */
+  originWalk: z.coerce.number().min(0).max(60).default(0),
   toStops: z
     .string()
     .max(600)
     .optional()
+    /** čárkou oddělená ID cílových zastávek (volitelné) */
     .transform((v) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 6) : [])),
 });
 
 export async function GET(req: Request) {
   const q = parseQuery(req.url, query);
   if (!q.ok) return q.res;
-  const { from, toLat, toLon, limit, speed, detour, at, style, toStops, fromLat, fromLon } = q.data;
+  const { from, toLat, toLon, limit, speed, detour, at, style, toStops, fromLat, fromLon, originWalk } = q.data;
   const styleParams = TRAVEL_STYLE_PARAMS[style];
   const nowMs = at ?? Date.now();
   const { index, refresh } = await getNetwork();
@@ -79,7 +81,7 @@ export async function GET(req: Request) {
     for (const { s, d } of alts) {
       const walk = Math.ceil(walkMinutes(d, speed, detour));
       // na vedlejší zastávku jdeš déle než na vybranou – spoj musí odjet až po příchodu
-      const found = findConnections(index, s.id, target, { ...routeOptions, limit: 2, fromMs: nowMs + walk * 60_000 });
+      const found = findConnections(index, s.id, target, { ...routeOptions, limit: 2, fromMs: nowMs + (walk - originWalk) * 60_000 });
       for (const c of found) {
         if (c.arrival <= bestMain - 3 * 60_000 && (!bestAlt || c.arrival < bestAlt.arrival)) bestAlt = { ...c, originWalkMin: walk };
       }

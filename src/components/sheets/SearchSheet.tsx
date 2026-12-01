@@ -1,7 +1,9 @@
 "use client";
 
-import { ArrowUpDown, CalendarClock, ChevronDown, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowUpDown, CalendarClock, ChevronDown, Map as MapIcon, Search } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { haversine, walkMinutes } from "@/lib/geo";
 import { nearestStops, rankStops, type ModeWeights } from "@/lib/scoring";
 import { TRAVEL_STYLE_PARAMS, type TravelStyle } from "@/lib/travelStyle";
 import type { Connection, ConnectionsResponse, LatLon, Stop } from "@/lib/types";
@@ -10,6 +12,11 @@ import { ConnectionCard, ConnectionSkeleton } from "../ConnectionCard";
 import { PlacePicker, type PickedPlace } from "../PlacePicker";
 import { SourceNote } from "../SourceNote";
 import { TravelStyleSlider } from "../TravelStyleSlider";
+
+const MapPicker = dynamic(() => import("../MapPicker").then((m) => m.MapPicker), {
+  ssr: false,
+  loading: () => <div className="h-[46dvh] min-h-72 animate-pulse rounded-2xl bg-card-2" />,
+});
 
 interface Props {
   open: boolean;
@@ -22,6 +29,8 @@ interface Props {
   detour: number;
   style: TravelStyle;
   onStyleChange: (s: TravelStyle) => void;
+  /** otevřít rovnou s výběrem cíle na mapě */
+  startOnMap?: boolean;
 }
 
 type When = "now" | "custom";
@@ -34,7 +43,7 @@ function toLocalInput(ms: number): string {
 }
 
 /** Klasické vyhledávání spojení odkudkoliv kamkoliv, teď nebo do budoucna. */
-export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange }: Props) {
+export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange, startOnMap = false }: Props) {
   const [from, setFrom] = useState<PickedPlace | null>(null);
   const [to, setTo] = useState<PickedPlace | null>(null);
   const [when, setWhen] = useState<When>("now");
@@ -43,6 +52,29 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
   const [source, setSource] = useState<ConnectionsResponse["source"] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** který bod se právě vybírá na mapě */
+  const [mapFor, setMapFor] = useState<"from" | "to" | null>(null);
+  /** po výběru z mapy rovnou vyhledat */
+  const [autoSearch, setAutoSearch] = useState(false);
+  const mapBoxRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const scrollToResults = useRef(false);
+
+  useEffect(() => {
+    if (mapFor) window.setTimeout(() => mapBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 320);
+  }, [mapFor]);
+
+  useEffect(() => {
+    if (results && scrollToResults.current) {
+      scrollToResults.current = false;
+      window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    }
+  }, [results]);
+
+  useEffect(() => {
+    if (open && startOnMap) setMapFor("to");
+    if (!open) setMapFor(null);
+  }, [open, startOnMap]);
 
   useEffect(() => {
     if (open && !from && currentStop) setFrom({ name: currentStop.name, lat: currentStop.lat, lon: currentStop.lon, stopId: currentStop.id });
@@ -55,6 +87,12 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
     const ranked = rankStops(stops, from, { radiusM: 600, weights, walkSpeedKmh, detour });
     return (ranked[0] ?? nearestStops(stops, from, 1, walkSpeedKmh, detour)[0])?.stop ?? null;
   }, [from, stops, weights, walkSpeedKmh, detour]);
+
+  /** chůze z vybraného bodu (ne zastávky) na výchozí zastávku */
+  const originWalk = useMemo(() => {
+    if (!from || from.stopId || !originStop) return 0;
+    return Math.ceil(walkMinutes(haversine(from, originStop), walkSpeedKmh, detour));
+  }, [from, originStop, walkSpeedKmh, detour]);
 
   const fetchPage = async (fromMs: number, append: boolean) => {
     if (!originStop || !to) return;
@@ -69,8 +107,13 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
         speed: String(walkSpeedKmh),
         detour: String(detour),
         style,
-        at: String(Math.round(fromMs)),
+        at: String(Math.round(fromMs + (append ? 0 : originWalk * 60_000))),
       });
+      if (from && !from.stopId && originWalk > 0) {
+        params.set("fromLat", from.lat.toFixed(5));
+        params.set("fromLon", from.lon.toFixed(5));
+        params.set("originWalk", String(originWalk));
+      }
       if (to.stopId) params.set("toStops", to.stopId);
       const res = await fetch(`/api/connections?${params}`);
       const body = (await res.json()) as ConnectionsResponse & { error?: string };
@@ -93,6 +136,38 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
   const later = () => {
     const last = results?.[results.length - 1];
     if (last) fetchPage(last.departure + 60_000, true);
+  };
+
+  useEffect(() => {
+    if (autoSearch && originStop && to) {
+      setAutoSearch(false);
+      scrollToResults.current = true;
+      void fetchPage(startMs, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSearch, originStop, to]);
+
+  /** pojmenování bodu z mapy podle nejbližší zastávky */
+  const mapPlace = (p: LatLon): PickedPlace => {
+    let best: { stop: Stop; d: number } | null = null;
+    for (const st of stops) {
+      const d = haversine(p, st);
+      if (!best || d < best.d) best = { stop: st, d };
+    }
+    const name = best ? (best.d < 40 ? `Místo u zastávky ${best.stop.name}` : `Bod na mapě · ${Math.round(best.d)} m od ${best.stop.name}`) : "Bod na mapě";
+    return { name, lat: p.lat, lon: p.lon };
+  };
+
+  const pickOnMap = (p: LatLon) => {
+    const place = mapPlace(p);
+    if (mapFor === "from") setFrom(place);
+    else {
+      setTo(place);
+      if (!from && position) setFrom({ ...position, name: "Moje poloha" });
+    }
+    setMapFor(null);
+    setResults(null);
+    setAutoSearch(true);
   };
 
   // nové hledání při změně stylu cestování
@@ -128,8 +203,39 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
             <span className="h-px flex-1 bg-line" aria-hidden />
           </div>
           <PlacePicker label="Kam" value={to?.name ?? ""} stops={stops} position={position} onPick={(p) => (setTo(p), setResults(null))} />
-          {from && originStop && !from.stopId && <p className="px-1 text-[11px] text-muted">Pojedeš ze zastávky {originStop.name}.</p>}
+          <div className="flex gap-1.5 pt-1.5">
+            <button type="button" onClick={() => setMapFor(mapFor === "to" ? null : "to")} className={`chip flex-1 justify-center py-2 ${mapFor === "to" ? "bg-accent text-white" : "bg-card-2 text-ink"}`}>
+              <MapIcon className="h-3.5 w-3.5" /> Cíl na mapě
+            </button>
+            <button type="button" onClick={() => setMapFor(mapFor === "from" ? null : "from")} className={`chip flex-1 justify-center py-2 ${mapFor === "from" ? "bg-accent text-white" : "bg-card-2 text-muted"}`}>
+              <MapIcon className="h-3.5 w-3.5" /> Start na mapě
+            </button>
+          </div>
+          {from && originStop && !from.stopId && (
+            <p className="px-1 pt-1 text-[11px] text-muted">
+              Pojedeš ze zastávky <b className="text-ink">{originStop.name}</b>
+              {originWalk > 0 && <> · ~{originWalk} min pěšky (už započteno)</>}.
+            </p>
+          )}
         </div>
+
+        {mapFor && (
+          <div ref={mapBoxRef} className="card scroll-mt-2 space-y-2 p-2">
+            <p className="px-1 pt-1 text-sm font-bold">{mapFor === "to" ? "Kam chceš dojet?" : "Odkud vyrážíš?"}</p>
+            <MapPicker
+              key={mapFor}
+              initial={mapFor === "to" ? (to && !to.stopId ? to : null) : from && !from.stopId ? from : null}
+              position={position}
+              stops={stops}
+              tall
+              zoom={mapFor === "to" ? 14 : 17}
+              confirmText={mapFor === "to" ? "Hledat spoj sem" : "Vyrazit odsud"}
+              hint="Posuň mapu tak, aby špendlík ukazoval na místo – zastávky ti najdu sám."
+              onPick={pickOnMap}
+              onCancel={() => setMapFor(null)}
+            />
+          </div>
+        )}
 
         <div className="card space-y-2 p-3">
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-card-2 p-1">
@@ -176,6 +282,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
           <Search className="h-5 w-5" /> Hledat
         </button>
 
+        <div ref={resultsRef} className="scroll-mt-2" aria-hidden />
         {loading && !results && [0, 1].map((i) => <ConnectionSkeleton key={i} />)}
         {error && <p className="card p-4 text-sm text-muted">{error}</p>}
         {results?.map((c) => (
