@@ -6,7 +6,7 @@ import { Box, Compass, LocateFixed, Mountain } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { PlatformsResponse } from "@/app/api/platforms/route";
 import type { SheltersResponse } from "@/app/api/shelters/route";
-import { addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, MODE_COLOR, PMTILES_URL } from "@/lib/map/runtime";
+import { addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, MODE_COLOR, tilesUrl } from "@/lib/map/runtime";
 import { buildStops3d, orientFromLines, platformKey, type Orientation } from "@/lib/map/stops3d";
 import { buildStyle, FONT, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
 import type { LatLon, Stop } from "@/lib/types";
@@ -15,7 +15,7 @@ import type { LatLon, Stop } from "@/lib/types";
 const TERRAIN_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 
 function style3d(variant: MapVariant, terrain: boolean): StyleSpecification {
-  const S = buildStyle(variant, PMTILES_URL, new URL(GLYPHS_BASE, window.location.origin).href);
+  const S = buildStyle(variant, tilesUrl(), new URL(GLYPHS_BASE, window.location.origin).href);
   const P = PALETTES[variant];
   const light = variant === "den";
   const i = S.layers.findIndex((l) => l.id === "budovy");

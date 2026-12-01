@@ -4,10 +4,10 @@ import type { Mode, Stop } from "@/lib/types";
 import { PALETTES, FONT, FONT_B, type MapVariant } from "./style";
 
 /**
- * Data mapy: soubor PMTiles s celým Českem z AR Geodetu (worker čte po kouskách přes HTTP Range).
- * Jde přepsat proměnnou NEXT_PUBLIC_MAP_PMTILES_URL (např. vlastní výřez Brna).
+ * Dlaždice mapy: náš server je čte ze souboru PMTiles AR Geodetu (celé Česko) a posílá
+ * ze stejné domény (/api/tiles), CDN je drží. Zdroj jde změnit proměnnou MAP_PMTILES_SOURCE.
  */
-export const PMTILES_URL = process.env.NEXT_PUBLIC_MAP_PMTILES_URL || "https://ar-geodet-api.ar-geodet.workers.dev/mapa/cz.pmtiles";
+export const tilesUrl = () => `${window.location.origin}/api/tiles/{z}/{x}/{y}`;
 /** Glyfy písma Noto Sans – vlastní kopie v /public, ať popisky nezávisí na cizím CDN. */
 export const GLYPHS_BASE = "/map/fonts";
 
@@ -19,13 +19,8 @@ let libPromise: Promise<MapLib> | null = null;
 
 export function loadMapLib(): Promise<MapLib> {
   if (!libPromise) {
-    libPromise = Promise.all([import("maplibre-gl"), import("pmtiles")])
-      .then(([ml, pm]) => {
-        const lib = ((ml as unknown as { default?: MapLib }).default ?? ml) as MapLib;
-        const protocol = new pm.Protocol();
-        lib.addProtocol("pmtiles", protocol.tile);
-        return lib;
-      })
+    libPromise = import("maplibre-gl")
+      .then((ml) => ((ml as unknown as { default?: MapLib }).default ?? ml) as MapLib)
       .catch((e) => {
         libPromise = null;
         throw e;

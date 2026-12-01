@@ -2,7 +2,7 @@
  * Styl vektorové mapy BrnoGo.
  *
  * Podklad je převzatý 1:1 z appky AR Geodet (js/mapa-styl.js, styl „stavba“): stejná data
- * (Protomaps Basemap v4 v jednom souboru PMTiles), stejné palety den/noc, stejné šířky silnic
+ * (Protomaps Basemap v4 v souboru PMTiles; dlaždice posílá náš server /api/tiles), stejné palety den/noc, stejné šířky silnic
  * s hranou, budovy, chodníky, vodstvo i popisky. Pro MHD je doladěný:
  *   • tramvajové koleje v barvě šalin,
  *   • nástupiště a peróny,
@@ -74,7 +74,7 @@ const POI_SKUPINY: { id: keyof Palette["poi"]; kinds: string[]; minzoom: number 
   { id: "zelen", kinds: ["park", "garden", "nature_reserve", "swimming_pool", "sports_centre", "water_park", "dog_park"], minzoom: 15.8 },
 ];
 
-export function buildStyle(variant: MapVariant, pmtilesUrl: string, glyphsBase: string): StyleSpecification {
+export function buildStyle(variant: MapVariant, tilesUrl: string, glyphsBase: string): StyleSpecification {
   const P = PALETTES[variant];
   const notRail: ExpressionSpecification = ["all", ["!=", ["get", "kind"], "rail"], ["!=", ["get", "kind"], "ferry"], ["!=", ["get", "kind"], "aerialway"]];
 
@@ -135,7 +135,7 @@ export function buildStyle(variant: MapVariant, pmtilesUrl: string, glyphsBase: 
     version: 8,
     name: `BrnoGo · ${variant}`,
     glyphs: `${glyphsBase}/{fontstack}/{range}.pbf`,
-    sources: { pm: { type: "vector", url: `pmtiles://${pmtilesUrl}`, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Protomaps' } },
+    sources: { pm: { type: "vector", tiles: [tilesUrl], minzoom: 0, maxzoom: 15, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Protomaps' } },
     layers,
   };
 }

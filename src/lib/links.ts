@@ -1,20 +1,5 @@
 import type { LatLon } from "./types";
 
-export function mapyCzWalkUrl(to: LatLon, from?: LatLon): string {
-  const params = new URLSearchParams({ end: `${to.lon},${to.lat}`, routeType: "foot_fast" });
-  if (from) params.set("start", `${from.lon},${from.lat}`);
-  return `https://mapy.cz/fnc/v1/route?${params.toString()}`;
-}
-
-export function mapyCzCarUrl(to: LatLon): string {
-  return `https://mapy.cz/fnc/v1/route?${new URLSearchParams({ end: `${to.lon},${to.lat}`, routeType: "car_fast" })}`;
-}
-
-export function googleMapsUrl(to: LatLon, mode: "walking" | "driving"): string {
-  const params = new URLSearchParams({ api: "1", destination: `${to.lat},${to.lon}`, travelmode: mode });
-  return `https://www.google.com/maps/dir/?${params.toString()}`;
-}
-
 export type Platform = "ios" | "android" | "other";
 
 export function detectPlatform(ua: string): Platform {

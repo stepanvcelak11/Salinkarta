@@ -1,10 +1,22 @@
 /* BrnoGo service worker – offline cache statických souborů a posledních dat */
-const VERSION = "brnogo-v2";
+const VERSION = "brnogo-v3";
 const STATIC_CACHE = `${VERSION}-static`;
 const DATA_CACHE = `${VERSION}-data`;
 const PRECACHE = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon.svg", "/icons/favicon-32.png"];
 const SWR_API = ["/api/stops", "/api/platforms", "/api/zones", "/api/amenities"];
 const MAX_DATA_ENTRIES = 80;
+const TILE_CACHE = `${VERSION}-tiles`;
+const MAX_TILES = 1500;
+
+/** Dlaždice mapy: z mezipaměti hned, jinak ze sítě a uložit (mapa pak jde i bez signálu). */
+async function tileFirst(request) {
+  const cache = await caches.open(TILE_CACHE);
+  const hit = await cache.match(request);
+  if (hit) return hit;
+  const response = await fetch(request);
+  if (response.ok && response.status === 200) cache.put(request, response.clone()).then(() => trim(TILE_CACHE, MAX_TILES));
+  return response;
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -90,6 +102,10 @@ self.addEventListener("fetch", (event) => {
 
   if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/map/")) {
     event.respondWith(cacheFirst(request));
+    return;
+  }
+  if (url.pathname.startsWith("/api/tiles/")) {
+    event.respondWith(tileFirst(request));
     return;
   }
   if (url.pathname.startsWith("/api/")) {
