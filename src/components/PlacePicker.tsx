@@ -2,6 +2,7 @@
 
 import { Check, LocateFixed, MapPin, Search, Star, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatDistance, haversine } from "@/lib/geo";
 import { PRESET_TARGETS } from "@/lib/places";
 import type { LatLon, Stop } from "@/lib/types";
 import { ModeIcons } from "./ModeIcon";
@@ -64,6 +65,15 @@ export function PlacePicker({ label, value, stops, position, onPick, stopsOnly =
     return { presets: rank(presets).slice(0, 4), stops: rank(stopItems).slice(0, 12) };
   }, [q, stops, stopsOnly]);
 
+  // bez psaní: 5 nejbližších zastávek podle GPS (nejrychlejší výběr „odkud“)
+  const nearby = useMemo(() => {
+    if (!position || q) return [];
+    return stops
+      .map((s) => ({ s, d: haversine(position, s) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 5);
+  }, [position, q, stops]);
+
   const pick = (p: PickedPlace) => {
     onPick(p);
     setOpen(false);
@@ -119,6 +129,23 @@ export function PlacePicker({ label, value, stops, position, onPick, stopsOnly =
             </button>
           </li>
         )}
+        {nearby.length > 0 && <li className="px-2 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-muted">Nejblíž tobě</li>}
+        {nearby.map(({ s: st, d }) => (
+          <li key={`near-${st.id}`}>
+            <button type="button" onClick={() => pick({ name: st.name, lat: st.lat, lon: st.lon, stopId: st.id })} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left active:bg-card-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-card-2">
+                <ModeIcons modes={st.modes} className="h-3.5 w-3.5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{st.name}</span>
+                <span className="block truncate text-[11px] text-muted">{st.lines.filter((l) => !l.startsWith("N")).slice(0, 6).join(" · ")}</span>
+              </span>
+              <span className="shrink-0 text-xs font-semibold tabular-nums text-muted">{formatDistance(d)}</span>
+              {st.name === value && <Check className="h-4 w-4 text-ok" />}
+            </button>
+          </li>
+        ))}
+        {nearby.length > 0 && results.presets.length > 0 && <li className="px-2 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wide text-muted">Oblíbené</li>}
         {results.presets.map((p) => (
           <li key={p.key}>
             <button type="button" onClick={() => pick(p)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left active:bg-card-2">

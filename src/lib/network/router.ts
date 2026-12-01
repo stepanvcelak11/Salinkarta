@@ -183,7 +183,10 @@ function makeLeg(idx: NetworkIndex, p: number, fromPos: number, toPos: number, t
     fromPlatform: platformAt(idx, pattern, fromPos),
     path: pattern.stops.slice(fromPos, toPos + 1).map((si, i) => {
       const st = idx.data.stops[si];
-      return { name: st.name, lat: st.lat, lon: st.lon, time: trip.start + pattern.offsets[fromPos + i] * 60_000 };
+      // poloha nástupiště (pokud je známá a ne jen odhadnutá) – trasa pak sedí na koleje/silnici
+      const pl = platformAt(idx, pattern, fromPos + i);
+      const at = pl && !pl.approximate ? pl : st;
+      return { name: st.name, lat: at.lat, lon: at.lon, time: trip.start + pattern.offsets[fromPos + i] * 60_000 };
     }),
   };
 }

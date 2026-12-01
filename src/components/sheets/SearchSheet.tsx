@@ -76,9 +76,22 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
     if (!open) setMapFor(null);
   }, [open, startOnMap]);
 
+  /**
+   * „Odkud“ = zastávka, u které jsi PRÁVĚ TEĎ. Při každém otevření se doplní znovu (dřív zůstala
+   * zastávka z minulého hledání, i když ses mezitím přesunul) a dokud ji ručně nezměníš,
+   * jde s polohou (GPS se zpřesňuje, přejdeš k jiné zastávce…).
+   */
+  const [fromManual, setFromManual] = useState(false);
   useEffect(() => {
-    if (open && !from && currentStop) setFrom({ name: currentStop.name, lat: currentStop.lat, lon: currentStop.lon, stopId: currentStop.id });
-  }, [open, from, currentStop]);
+    if (!open) {
+      setFromManual(false);
+      return;
+    }
+    if (fromManual) return;
+    if (currentStop) setFrom({ name: currentStop.name, lat: currentStop.lat, lon: currentStop.lon, stopId: currentStop.id });
+    else if (position) setFrom({ ...position, name: "Moje poloha" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, fromManual, currentStop?.id, !!position]);
 
   /** výchozí zastávka: vybraná zastávka, jinak nejlepší zastávka u zvoleného místa (s prioritou šalin) */
   const originStop = useMemo(() => {
@@ -160,7 +173,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
 
   const pickOnMap = (p: LatLon) => {
     const place = mapPlace(p);
-    if (mapFor === "from") setFrom(place);
+    if (mapFor === "from") (setFrom(place), setFromManual(true));
     else {
       setTo(place);
       if (!from && position) setFrom({ ...position, name: "Moje poloha" });
@@ -177,6 +190,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
   }, [style]);
 
   const swap = () => {
+    setFromManual(true);
     setFrom(to);
     setTo(from);
     setResults(null);
@@ -189,7 +203,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
     <BottomSheet open={open} onClose={onClose} tall title="Hledat spojení" subtitle="Odkudkoliv kamkoliv – teď nebo na později">
       <div className="space-y-3">
         <div className="card space-y-1 p-3">
-          <PlacePicker label="Odkud" value={from?.name ?? ""} stops={stops} position={position} onPick={(p) => (setFrom(p), setResults(null))} />
+          <PlacePicker label="Odkud" value={from?.name ?? ""} stops={stops} position={position} onPick={(p) => (setFrom(p), setFromManual(true), setResults(null))} />
           <div className="flex items-center gap-2 py-0.5">
             <span className="h-px flex-1 bg-line" aria-hidden />
             <button

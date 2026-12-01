@@ -1,0 +1,358 @@
+/**
+ * Trasy po skutečné síti z dat mapy (OpenStreetMap v dlaždicích PMTiles, z15 = plný detail):
+ *   • walk – chodníky, pěšiny, přechody, ulice (dálnice ne), schody s mírnou penalizací,
+ *   • tram – tramvajové koleje,
+ *   • road – silnice pro autobusy a trolejbusy (bez pěšin).
+ * Mezi dvěma body hledá nejkratší cestu (A*) v grafu poskládaném z dlaždic kolem nich.
+ * Když se cesta nenajde (díra v datech, bod daleko od sítě), vrací null a klient nechá přímku.
+ */
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { VectorTile } from "@mapbox/vector-tile";
+import Pbf from "pbf";
+import type { LatLon } from "../types";
+import { pmtiles } from "./tiles";
+
+export type Profile = "walk" | "tram" | "road";
+
+const Z = 15;
+const M = 111_320;
+
+// ---- dlaždice (dekódované čáry silniční vrstvy, LRU v paměti) -------------------------
+interface TileLine {
+  kind: string;
+  detail: string;
+  /** [lon, lat] */
+  pts: [number, number][];
+}
+const tileCache = new Map<string, Promise<TileLine[]>>();
+const TILE_CACHE_MAX = 600;
+
+function tile2lon(x: number) {
+  return (x / 2 ** Z) * 360 - 180;
+}
+function tile2lat(y: number) {
+  const n = Math.PI - (2 * Math.PI * y) / 2 ** Z;
+  return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+}
+function lon2tile(lon: number) {
+  return Math.floor(((lon + 180) / 360) * 2 ** Z);
+}
+function lat2tile(lat: number) {
+  const r = (lat * Math.PI) / 180;
+  return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** Z);
+}
+
+/** Ořez lomené čáry na čtverec [0, ext]² (Liang–Barsky po úsecích), vrací souvislé části. */
+function clipToTile(pts: [number, number][], ext: number): [number, number][][] {
+  const parts: [number, number][][] = [];
+  let cur: [number, number][] = [];
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1];
+    const [x1, y1] = pts[i];
+    const dx = x1 - x0, dy = y1 - y0;
+    let t0 = 0, t1 = 1;
+    let ok = true;
+    for (const [p, q] of [[-dx, x0], [dx, ext - x0], [-dy, y0], [dy, ext - y0]] as const) {
+      if (p === 0) {
+        if (q < 0) ok = false;
+      } else {
+        const r = q / p;
+        if (p < 0) t0 = Math.max(t0, r);
+        else t1 = Math.min(t1, r);
+      }
+    }
+    if (!ok || t0 > t1) {
+      if (cur.length > 1) parts.push(cur);
+      cur = [];
+      continue;
+    }
+    const a: [number, number] = [x0 + t0 * dx, y0 + t0 * dy];
+    const b: [number, number] = [x0 + t1 * dx, y0 + t1 * dy];
+    if (!cur.length) cur.push(a);
+    else {
+      const l = cur[cur.length - 1];
+      if (Math.abs(l[0] - a[0]) > 1e-6 || Math.abs(l[1] - a[1]) > 1e-6) {
+        if (cur.length > 1) parts.push(cur);
+        cur = [a];
+      }
+    }
+    cur.push(b);
+    if (t1 < 1) {
+      parts.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length > 1) parts.push(cur);
+  return parts;
+}
+
+async function loadTile(x: number, y: number): Promise<TileLine[]> {
+  const key = `${x}/${y}`;
+  const hit = tileCache.get(key);
+  if (hit) {
+    tileCache.delete(key);
+    tileCache.set(key, hit);
+    return hit;
+  }
+  const p = (async () => {
+    const t = await pmtiles().getZxy(Z, x, y);
+    if (!t?.data?.byteLength) return [];
+    const vt = new VectorTile(new Pbf(new Uint8Array(t.data)));
+    const layer = vt.layers.roads;
+    if (!layer) return [];
+    const out: TileLine[] = [];
+    for (let i = 0; i < layer.length; i++) {
+      const f = layer.feature(i);
+      if (f.type !== 2) continue;
+      const kind = String(f.properties.kind ?? "");
+      const detail = String(f.properties.kind_detail ?? "");
+      const ext = f.extent;
+      for (const ring of f.loadGeometry()) {
+        if (ring.length < 2) continue;
+        // ořez přesně na hranu dlaždice: sousední dlaždice pak mají v místě hrany stejný bod
+        // (jinak by se ulice přes hranu bez lomového bodu v překryvu rozpadla na dva kusy)
+        for (const part of clipToTile(ring.map((pt) => [pt.x, pt.y] as [number, number]), ext)) {
+          out.push({ kind, detail, pts: part.map(([px, py]) => [tile2lon(x + px / ext), tile2lat(y + py / ext)] as [number, number]) });
+        }
+      }
+    }
+    return out;
+  })();
+  p.catch(() => tileCache.delete(key));
+  tileCache.set(key, p);
+  if (tileCache.size > TILE_CACHE_MAX) tileCache.delete(tileCache.keys().next().value!);
+  return p;
+}
+
+// ---- profily ----------------------------------------------------------------------------
+/** cenový násobek délky; null = po tomhle se nejde/nejede */
+function costFactor(profile: Profile, kind: string, detail: string): number | null {
+  if (profile === "tram") return kind === "rail" && detail === "tram" ? 1 : null;
+  if (profile === "road") {
+    if (kind === "major_road" || kind === "highway") return 1;
+    if (kind === "minor_road") return detail === "service" ? 1.6 : 1.12;
+    if (kind === "other") return detail === "busway" ? 0.9 : detail === "living_street" ? 1.3 : null;
+    return null;
+  }
+  // chůze
+  if (kind === "highway" || kind === "rail" || kind === "ferry" || kind === "aerialway") return null;
+  if (kind === "path") return detail === "steps" ? 1.35 : detail === "track" ? 1.1 : 1;
+  if (kind === "minor_road") return 1.05;
+  if (kind === "major_road") return detail === "trunk" || detail === "motorway" ? null : 1.25;
+  if (kind === "other") return detail === "platform" ? 1 : 1.05;
+  return null;
+}
+const SNAP_M: Record<Profile, number> = { walk: 90, tram: 45, road: 60 };
+
+// ---- graf a A* --------------------------------------------------------------------------
+interface Graph {
+  xy: number[]; // [x0, y0, x1, y1, …] v metrech vůči počátku
+  adj: { to: number; w: number }[][];
+}
+
+function buildGraph(lines: TileLine[], profile: Profile, lat0: number, lon0: number): Graph & { segs: [number, number, number][] } {
+  const kx = M * Math.cos((lat0 * Math.PI) / 180);
+  const xy: number[] = [];
+  const adj: { to: number; w: number }[][] = [];
+  const grid = new Map<string, number[]>();
+  const segs: [number, number, number][] = []; // [a, b, factor]
+  const CELL = 1.2;
+  const node = (lon: number, lat: number) => {
+    const x = (lon - lon0) * kx;
+    const y = (lat - lat0) * M;
+    const cx = Math.round(x / CELL), cy = Math.round(y / CELL);
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const id of grid.get(`${cx + dx},${cy + dy}`) ?? []) if (Math.hypot(xy[2 * id] - x, xy[2 * id + 1] - y) <= CELL) return id;
+      }
+    const id = adj.length;
+    xy.push(x, y);
+    adj.push([]);
+    const k = `${cx},${cy}`;
+    const cell = grid.get(k);
+    if (cell) cell.push(id);
+    else grid.set(k, [id]);
+    return id;
+  };
+  for (const ln of lines) {
+    const f = costFactor(profile, ln.kind, ln.detail);
+    if (f === null) continue;
+    let prev = node(ln.pts[0][0], ln.pts[0][1]);
+    for (let i = 1; i < ln.pts.length; i++) {
+      const cur = node(ln.pts[i][0], ln.pts[i][1]);
+      if (cur === prev) continue;
+      const d = Math.hypot(xy[2 * cur] - xy[2 * prev], xy[2 * cur + 1] - xy[2 * prev + 1]);
+      adj[prev].push({ to: cur, w: d * f });
+      adj[cur].push({ to: prev, w: d * f });
+      segs.push([prev, cur, f]);
+      prev = cur;
+    }
+  }
+  return { xy, adj, segs };
+}
+
+/**
+ * Napojí bod na síť: vloží virtuální uzel v místě bodu a spojí ho s několika nejbližšími úseky
+ * (různé ulice/koleje). Přípojka stojí 3× vzdálenost, takže vyhraje nejbližší úsek, ze kterého
+ * vede rozumná cesta – a ne slepá vedlejší ulička, která jen náhodou leží o metr blíž.
+ */
+function snap(g: Graph & { segs: [number, number, number][] }, x: number, y: number, maxM: number): number | null {
+  const cands: { d: number; s: [number, number, number]; px: number; py: number }[] = [];
+  for (const s of g.segs) {
+    const ax = g.xy[2 * s[0]], ay = g.xy[2 * s[0] + 1], bx = g.xy[2 * s[1]], by = g.xy[2 * s[1] + 1];
+    const dx = bx - ax, dy = by - ay;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+    const px = ax + t * dx, py = ay + t * dy;
+    const d = Math.hypot(px - x, py - y);
+    if (d <= maxM) cands.push({ d, s, px, py });
+  }
+  if (!cands.length) return null;
+  cands.sort((p, q) => p.d - q.d);
+  const dMin = cands[0].d;
+  const id = g.adj.length;
+  g.xy.push(x, y);
+  g.adj.push([]);
+  for (const c of cands.filter((c) => c.d <= dMin + 25).slice(0, 6)) {
+    const mid = g.adj.length;
+    g.xy.push(c.px, c.py);
+    g.adj.push([]);
+    const [a, b, f] = c.s;
+    for (const n of [a, b]) {
+      const w = Math.hypot(g.xy[2 * n] - c.px, g.xy[2 * n + 1] - c.py) * f;
+      g.adj[mid].push({ to: n, w });
+      g.adj[n].push({ to: mid, w });
+    }
+    const wc = c.d * 3;
+    g.adj[mid].push({ to: id, w: wc });
+    g.adj[id].push({ to: mid, w: wc });
+  }
+  return id;
+}
+
+function astar(g: Graph, from: number, to: number): number[] | null {
+  const n = g.adj.length;
+  const dist = new Float64Array(n).fill(Infinity);
+  const prev = new Int32Array(n).fill(-1);
+  const tx = g.xy[2 * to], ty = g.xy[2 * to + 1];
+  const h = (i: number) => Math.hypot(g.xy[2 * i] - tx, g.xy[2 * i + 1] - ty) * 0.9;
+  // binární halda [f, uzel]
+  const heap: [number, number][] = [];
+  const push = (item: [number, number]) => {
+    heap.push(item);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heap[p][0] <= heap[i][0]) break;
+      [heap[p], heap[i]] = [heap[i], heap[p]];
+      i = p;
+    }
+  };
+  const pop = () => {
+    const top = heap[0];
+    const last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]];
+        i = m;
+      }
+    }
+    return top;
+  };
+  dist[from] = 0;
+  push([h(from), from]);
+  let steps = 0;
+  while (heap.length) {
+    const [, u] = pop();
+    if (u === to) break;
+    if (++steps > 400_000) return null;
+    for (const { to: v, w } of g.adj[u]) {
+      const nd = dist[u] + w;
+      if (nd < dist[v]) {
+        dist[v] = nd;
+        prev[v] = u;
+        push([nd + h(v), v]);
+      }
+    }
+  }
+  if (!isFinite(dist[to])) return null;
+  const path: number[] = [];
+  for (let u = to; u !== -1; u = prev[u]) path.push(u);
+  return path.reverse();
+}
+
+const pairCache = new Map<string, LatLon[] | null>();
+
+/** Předpočítané úseky linek (scripts/build-lines.ts) – jízdy MHD se pak nemusí počítat. */
+let prebuilt: Promise<Record<string, [number, number][]>> | null = null;
+function prebuiltPairs() {
+  prebuilt ??= readFile(path.join(process.cwd(), "data", "line-geometry.json"), "utf8")
+    .then((t) => (JSON.parse(t) as { pairs: Record<string, [number, number][]> }).pairs)
+    .catch(() => ({}));
+  return prebuilt;
+}
+const k5 = (p: LatLon) => `${(Math.round(p.lat * 1e5) / 1e5).toFixed(5)},${(Math.round(p.lon * 1e5) / 1e5).toFixed(5)}`;
+
+/** Trasa mezi dvěma body po síti profilu; null = nenašlo se (klient nechá přímku). */
+export async function routePair(profile: Profile, a: LatLon, b: LatLon, opts: { maxM?: number; maxTiles?: number } = {}): Promise<LatLon[] | null> {
+  const key = `${profile}|${a.lat.toFixed(5)},${a.lon.toFixed(5)}|${b.lat.toFixed(5)},${b.lon.toFixed(5)}`;
+  if (pairCache.has(key)) return pairCache.get(key)!;
+  if (profile !== "walk") {
+    const pre = (await prebuiltPairs())[`${profile}|${k5(a)}|${k5(b)}`];
+    if (pre) return pre.map(([lat, lon]) => ({ lat, lon }));
+  }
+  const kx = M * Math.cos((a.lat * Math.PI) / 180);
+  const straight = Math.hypot((b.lon - a.lon) * kx, (b.lat - a.lat) * M);
+  if (straight < 3) return [a, b];
+  if (straight > (opts.maxM ?? 6000)) return null;
+  // výřez dlaždic: obálka obou bodů + okraj (objížďky)
+  const margin = Math.min(opts.maxTiles ? 1500 : 600, 150 + straight * 0.4);
+  const dLat = margin / M, dLon = margin / kx;
+  const x0 = lon2tile(Math.min(a.lon, b.lon) - dLon), x1 = lon2tile(Math.max(a.lon, b.lon) + dLon);
+  const y0 = lat2tile(Math.max(a.lat, b.lat) + dLat), y1 = lat2tile(Math.min(a.lat, b.lat) - dLat);
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > (opts.maxTiles ?? 36)) return null;
+  const tiles: Promise<TileLine[]>[] = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) tiles.push(loadTile(x, y));
+  const lines = (await Promise.all(tiles)).flat();
+  const g = buildGraph(lines, profile, a.lat, a.lon);
+  const ax = 0, ay = 0, bx = (b.lon - a.lon) * kx, by = (b.lat - a.lat) * M;
+  const s = snap(g, ax, ay, SNAP_M[profile]);
+  const t = snap(g, bx, by, SNAP_M[profile]);
+  let result: LatLon[] | null = null;
+  if (s !== null && t !== null) {
+    const ids = astar(g, s, t);
+    if (ids) {
+      const pts = ids.map((i) => ({ lat: a.lat + g.xy[2 * i + 1] / M, lon: a.lon + g.xy[2 * i] / kx }));
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) len += Math.hypot((pts[i].lon - pts[i - 1].lon) * kx, (pts[i].lat - pts[i - 1].lat) * M);
+      // nesmyslná objížďka = spíš díra v datech → raději přímka
+      const limit = profile === "walk" ? 2.6 : 3.2;
+      if (len <= straight * limit + 120) result = [a, ...pts.slice(1, -1), b];
+    }
+  }
+  pairCache.set(key, result);
+  if (pairCache.size > 5000) pairCache.delete(pairCache.keys().next().value!);
+  return result;
+}
+
+/** Celá trasa přes více bodů (zastávky jízdy, nebo začátek–konec chůze). */
+export async function routeChain(profile: Profile, pts: LatLon[]): Promise<{ path: LatLon[]; matched: number }> {
+  const out: LatLon[] = [pts[0]];
+  let matched = 0;
+  const parts = await Promise.all(pts.slice(1).map((p, i) => routePair(profile, pts[i], p).catch(() => null)));
+  parts.forEach((part, i) => {
+    if (part) {
+      matched++;
+      out.push(...part.slice(1));
+    } else out.push(pts[i + 1]);
+  });
+  return { path: out, matched };
+}

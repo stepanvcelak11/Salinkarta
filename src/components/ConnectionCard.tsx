@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ChevronDown, Clock, Footprints, Map as MapIcon, Repeat, Share2 } from "lucide-react";
+import { ChevronDown, Clock, Footprints, Map as MapIcon, Repeat, Share2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { formatClock, formatIn } from "@/lib/time";
@@ -163,7 +163,7 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
           <LineBadge line={first.line} mode={first.mode} night={first.night} size="lg" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1 text-sm text-muted">
-              <ArrowRight className="h-4 w-4 shrink-0" />
+              <span className="shrink-0">směr</span>
               <span className="truncate font-semibold text-ink">{first.headsign}</span>
               {fastest && <span className="chip ml-auto shrink-0 bg-accent/10 px-2 py-0.5 text-[10px] text-accent">⚡ nejrychlejší</span>}
               {!fastest && connection.transfers === 0 && <span className="chip ml-auto shrink-0 bg-card-2 px-2 py-0.5 text-[10px] text-muted">bez přestupu</span>}
@@ -175,6 +175,20 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
               <span className="text-sm text-muted">{minutesTo <= 0.5 ? (minutesTo < -1 ? "" : "odjíždí") : minutesTo > 24 * 60 ? DAY.format(first.departure) : `za ${formatIn(minutesTo)}`}</span>
             </div>
           </div>
+        </div>
+
+        {/* kde nastoupit a kde vystoupit – název zastávky, ne jen konečná linky */}
+        <div className="mt-2.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-0.5 text-[13px]">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-muted">Nástup</span>
+          <span className="min-w-0 truncate">
+            <b>{first.fromStopName}</b>
+            {first.fromPlatform?.code && <span className="text-muted"> · nástupiště {first.fromPlatform.code}</span>}
+          </span>
+          <span className="text-[11px] font-bold uppercase tracking-wide text-muted">Výstup</span>
+          <span className="min-w-0 truncate">
+            <b>{connection.legs[connection.legs.length - 1].toStopName}</b>
+            <span className="text-muted"> · {formatClock(connection.legs[connection.legs.length - 1].arrival)}</span>
+          </span>
         </div>
 
         {!open && connection.legs.length > 1 && (
@@ -211,7 +225,7 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
             <span className="pl-1 text-[11px] text-muted">odhad ~{Math.max(1, Math.ceil(effectiveWalk))} min na zastávku</span>
           </span>
         ) : (
-          <span className="text-xs font-semibold text-muted">z {first.fromStopName}</span>
+          <span className="text-xs font-semibold text-muted">{connection.transfers === 0 ? "bez přestupu" : `${connection.transfers}× přestup`}</span>
         )}
         <span className="flex items-center gap-1 text-sm text-muted">
           <Clock className="h-4 w-4" /> v cíli {formatClock(connection.arrival)}

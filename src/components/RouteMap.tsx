@@ -1,5 +1,7 @@
 "use client";
 
+import type { GeoJSONSource } from "maplibre-gl";
+import { fetchGeometry, profileFor, worthRouting } from "@/lib/map/geometry";
 import { MODE_COLOR, NIGHT_COLOR, pillElement } from "@/lib/map/runtime";
 import { PALETTES } from "@/lib/map/style";
 import type { Connection, LatLon } from "@/lib/types";
@@ -27,36 +29,44 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
       maxBoundsZoom={16}
       padding={36}
       user={user}
+      linesOpacity={0.3}
       label="Mapa trasy spoje"
       onReady={({ map, lib, variant }) => {
         const halo = PALETTES[variant].textHalo;
         const walks: GeoJSON.Feature[] = [];
         const rides: GeoJSON.Feature[] = [];
+        /** co dotrasovat po skutečné síti: [pole s prvky, index, profil, body] */
+        const jobs: { list: GeoJSON.Feature[]; i: number; profile: "walk" | "tram" | "road"; pts: LatLon[] }[] = [];
         const stopsOnRoute: GeoJSON.Feature[] = [];
         const markers: InstanceType<typeof lib.Marker>[] = [];
         const pill = (p: LatLon, text: string, color: string) => markers.push(new lib.Marker({ element: pillElement(text, color), anchor: "bottom" }).setLngLat([p.lon, p.lat]).addTo(map));
         const line = (a: LatLon[], props: Record<string, string>): GeoJSON.Feature => ({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: a.map((p) => [p.lon, p.lat]) } });
 
+        const walk = (pts: LatLon[]) => {
+          if (worthRouting(pts[0], pts[1])) jobs.push({ list: walks, i: walks.length, profile: "walk", pts });
+          walks.push(line(pts, {}));
+        };
         connection.legs.forEach((leg, i) => {
           const path = leg.path ?? [];
           if (path.length < 2) return;
           const color = leg.night ? NIGHT_COLOR : MODE_COLOR[leg.mode];
+          jobs.push({ list: rides, i: rides.length, profile: profileFor(leg.mode), pts: path });
           rides.push(line(path, { color }));
           path.slice(1, -1).forEach((p) => stopsOnRoute.push({ type: "Feature", properties: { color, name: p.name }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }));
           pill(leg.fromPlatform ?? path[0], `${leg.line}${leg.fromPlatform?.code ? ` · ${leg.fromPlatform.code}` : ""}  ${hhmm(leg.departure)}`, color);
           const prev = connection.legs[i - 1];
-          if (prev?.path?.length) walks.push(line([prev.path[prev.path.length - 1], path[0]], {}));
+          if (prev?.path?.length) walk([prev.path[prev.path.length - 1], path[0]]);
         });
-        if (user && firstPath?.length) walks.push(line([user, connection.legs[0].fromPlatform ?? firstPath[0]], {}));
+        if (user && firstPath?.length) walk([user, connection.legs[0].fromPlatform ?? firstPath[0]]);
         if (target && lastPath?.length) {
-          walks.push(line([lastPath[lastPath.length - 1], target], {}));
+          walk([lastPath[lastPath.length - 1], target]);
           pill(target, `🏁 ${target.name}`, "#14171F");
         }
 
         map.addSource("pesky", { type: "geojson", data: { type: "FeatureCollection", features: walks } });
         map.addSource("jizda", { type: "geojson", data: { type: "FeatureCollection", features: rides } });
         map.addSource("pruj", { type: "geojson", data: { type: "FeatureCollection", features: stopsOnRoute } });
-        map.addLayer({ id: "pesky", type: "line", source: "pesky", layout: { "line-cap": "round" }, paint: { "line-color": "#6b7280", "line-width": 3, "line-dasharray": [1, 2] } }, map.getLayer("ja-halo") ? "ja-halo" : undefined);
+        map.addLayer({ id: "pesky", type: "line", source: "pesky", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": variant === "noc" ? "#9aa5b1" : "#5b6573", "line-width": 4.5, "line-dasharray": [0.01, 1.9] } }, map.getLayer("ja-halo") ? "ja-halo" : undefined);
         map.addLayer({ id: "jizda-halo", type: "line", source: "jizda", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": halo, "line-width": 9, "line-opacity": 0.9 } });
         map.addLayer({ id: "jizda", type: "line", source: "jizda", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": 5 } });
         map.addLayer({ id: "pruj", type: "circle", source: "pruj", paint: { "circle-radius": 3.5, "circle-color": "#fff", "circle-stroke-color": ["get", "color"], "circle-stroke-width": 2 } });
@@ -68,7 +78,20 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
           layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Medium"], "text-size": 10.5, "text-anchor": "left", "text-offset": [0.8, 0], "text-optional": true },
           paint: { "text-color": ["get", "color"], "text-halo-color": halo, "text-halo-width": 1.5 },
         });
-        return () => markers.forEach((m) => m.remove());
+        // skutečný tvar trasy (koleje, silnice, chodníky) – postupně, jak přijde ze serveru
+        let alive = true;
+        for (const j of jobs) {
+          fetchGeometry(j.profile, j.pts).then((geo) => {
+            if (!alive || !geo) return;
+            j.list[j.i] = line(geo, (j.list[j.i].properties ?? {}) as Record<string, string>);
+            const src = map.getSource(j.list === rides ? "jizda" : "pesky") as GeoJSONSource | undefined;
+            src?.setData({ type: "FeatureCollection", features: j.list });
+          });
+        }
+        return () => {
+          alive = false;
+          markers.forEach((m) => m.remove());
+        };
       }}
     />
   );

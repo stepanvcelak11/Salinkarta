@@ -1,5 +1,7 @@
 "use client";
 
+import type { GeoJSONSource } from "maplibre-gl";
+import { fetchGeometry } from "@/lib/map/geometry";
 import { MODE_COLOR, NIGHT_COLOR, pillElement } from "@/lib/map/runtime";
 import type { LatLon, Mode, Platform } from "@/lib/types";
 import { VectorMap } from "./VectorMap";
@@ -46,7 +48,12 @@ export function PlatformMap({ platform, stopName, line, mode, night, user }: Pro
           });
           if (user) {
             map.addSource("cesta", { type: "geojson", data: { type: "LineString", coordinates: [[user.lon, user.lat], pl] } });
-            map.addLayer({ id: "cesta", type: "line", source: "cesta", layout: { "line-cap": "round" }, paint: { "line-color": "#1E88E5", "line-width": 3, "line-opacity": 0.8, "line-dasharray": [1.5, 2] } }, map.getLayer("ja-halo") ? "ja-halo" : undefined);
+            map.addLayer({ id: "cesta", type: "line", source: "cesta", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#1E88E5", "line-width": 3.5, "line-opacity": 0.85, "line-dasharray": [1.2, 1.6] } }, map.getLayer("ja-halo") ? "ja-halo" : undefined);
+            // pěší cesta po chodnících místo přímky
+            fetchGeometry("walk", [user, platform]).then((geo) => {
+              const src = map.getSource("cesta") as GeoJSONSource | undefined;
+              if (geo && src) src.setData({ type: "LineString", coordinates: geo.map((p) => [p.lon, p.lat]) });
+            });
           }
           const marker = new lib.Marker({ element: pillElement(`${line}${platform.code ? ` · ${platform.code}` : ""}`, color), anchor: "bottom", offset: [0, -6] })
             .setLngLat(pl)

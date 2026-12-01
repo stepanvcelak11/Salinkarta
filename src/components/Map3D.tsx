@@ -6,7 +6,7 @@ import { Box, Compass, LocateFixed, Mountain } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { PlatformsResponse } from "@/app/api/platforms/route";
 import type { SheltersResponse } from "@/app/api/shelters/route";
-import { addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, MODE_COLOR, tilesUrl } from "@/lib/map/runtime";
+import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, MODE_COLOR, tilesUrl } from "@/lib/map/runtime";
 import { buildStops3d, orientFromLines, platformKey, type Orientation } from "@/lib/map/stops3d";
 import { buildStyle, FONT, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
 import type { LatLon, Stop } from "@/lib/types";
@@ -82,6 +82,7 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
 
     const addOverlays = (m: MlMap) => {
       if (m.getSource("z3d")) return;
+      addLinesLayer(m, variant, { opacity: 0.9 });
       addStopsLayer(m, stops, variant, { maxzoom: 15.5, labelMinzoom: 14 });
       if (user) addUserDot(m, user);
       const pl = data.current.platforms?.platforms ?? [];

@@ -5,7 +5,7 @@ import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { Box, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { buildStyle, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
-import { addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, tilesUrl, webgl } from "@/lib/map/runtime";
+import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, tilesUrl, webgl } from "@/lib/map/runtime";
 import type { LatLon, Stop } from "@/lib/types";
 
 export type MapLib = typeof import("maplibre-gl");
@@ -45,6 +45,8 @@ interface Props {
   onPointClick?: (id: string) => void;
   /** tlačítko 2D/3D (výchozí zapnuto) */
   toggle3d?: boolean;
+  /** síť linek MHD: 1 = plně, menší = ztlumeně (např. pod vyznačeným spojem), 0 = vůbec */
+  linesOpacity?: number;
   label: string;
   role?: "img" | "application";
   onReady?: (ctx: ReadyCtx) => void | (() => void);
@@ -83,7 +85,7 @@ function add3dBuildings(map: MlMap, variant: MapVariant) {
  * Vektorová mapa (MapLibre, dlaždice z /api/tiles) ve stylu AR Geodetu, doladěná pro MHD.
  * Den/noc podle motivu systému, přepínač 2D/3D, vlastní body (WC, pítka, parkoviště…).
  */
-export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZoom = 17, padding = 32, stops, user, points, focusId, onPointClick, toggle3d = true, label, role = "img", onReady, children }: Props) {
+export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZoom = 17, padding = 32, stops, user, points, focusId, onPointClick, toggle3d = true, linesOpacity = 1, label, role = "img", onReady, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -151,6 +153,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           styleOk = true;
           if (disposed || !map) return;
           add3dBuildings(map, variant);
+          if (linesOpacity > 0) addLinesLayer(map, variant, { opacity: linesOpacity });
           if (stops?.length) addStopsLayer(map, stops, variant);
           // vlastní body: barevné kolečko se zkratkou + název
           map.addSource("body", { type: "geojson", data: pointsGeo(pointsRef.current ?? [], focusRef.current) });

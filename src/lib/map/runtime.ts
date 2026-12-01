@@ -126,3 +126,62 @@ export function pillElement(text: string, color: string, arrow = true): HTMLElem
   }
   return el;
 }
+
+/** Barvy sítě linek: šaliny červeně, trolejbusy zeleně, autobusy žlutě. */
+export const LINE_COLORS = { tram: "#D8232A", trolleybus: "#00913F", bus: "#E8A800" } as const;
+
+/**
+ * Síť linek MHD (předpočítané úseky po skutečných kolejích a silnicích, public/map/linky.json).
+ * Vidět je i při oddálení na celé Brno; při přiblížení čísla linek podél trasy.
+ */
+export function addLinesLayer(map: MlMap, variant: MapVariant, opts: { opacity?: number; before?: string } = {}) {
+  if (map.getSource("linky")) return;
+  const P = PALETTES[variant];
+  const op = opts.opacity ?? 1;
+  const before = opts.before && map.getLayer(opts.before) ? opts.before : map.getLayer("cisla-popisna") ? "cisla-popisna" : undefined;
+  const color = ["match", ["get", "m"], 0, LINE_COLORS.tram, 1, LINE_COLORS.trolleybus, LINE_COLORS.bus] as unknown as string;
+  // absolutní adresa: GeoJSON stahuje web worker MapLibre, kde by relativní cesta nefungovala
+  map.addSource("linky", { type: "geojson", data: `${window.location.origin}/map/linky.json`, tolerance: 0.5, filter: ["!", ["has", "s"]] });
+  map.addLayer(
+    {
+      id: "linky-lem",
+      type: "line",
+      source: "linky",
+      minzoom: 9,
+      layout: { "line-cap": "round", "line-join": "round", "line-sort-key": ["-", 2, ["get", "m"]] },
+      paint: { "line-color": P.textHalo, "line-opacity": 0.85 * op, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2.4, 13, 4, 16, 7] },
+    },
+    before,
+  );
+  map.addLayer(
+    {
+      id: "linky",
+      type: "line",
+      source: "linky",
+      minzoom: 9,
+      layout: { "line-cap": "round", "line-join": "round", "line-sort-key": ["-", 2, ["get", "m"]] },
+      paint: {
+        "line-color": color,
+        // výraz se zoomem musí být navrchu (MapLibre nedovolí interpolate vnořený do násobení)
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 10, 0.95 * op, 16, 0.8 * op],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.2, 13, 2.2, 16, 4],
+        // šaliny, trolejbusy a autobusy na stejné ulici kousek vedle sebe
+        "line-offset": ["interpolate", ["linear"], ["zoom"], 12, 0, 16, ["match", ["get", "m"], 0, 0, 1, 3.5, -3.5]] as unknown as number,
+      },
+    },
+    before,
+  );
+  if (op >= 0.9) {
+    map.addLayer(
+      {
+        id: "linky-cisla",
+        type: "symbol",
+        source: "linky",
+        minzoom: 14.5,
+        layout: { "symbol-placement": "line", "symbol-spacing": 320, "text-field": ["get", "l"], "text-font": FONT_B, "text-size": 10.5, "text-max-angle": 30, "text-padding": 6 },
+        paint: { "text-color": color, "text-halo-color": P.textHalo, "text-halo-width": 2 },
+      },
+      before,
+    );
+  }
+}
