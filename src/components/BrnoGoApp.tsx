@@ -24,6 +24,7 @@ import { HomeNotices } from "./HomeNotices";
 import { ImportView } from "./PlacesShare";
 import { BottomSheet } from "./BottomSheet";
 import { ServiceWorkerRegister } from "./ServiceWorkerRegister";
+import { Splash } from "./Splash";
 import { StopHeader } from "./StopHeader";
 import { WeatherBar } from "./WeatherBar";
 import { ConnectionsSheet } from "./sheets/ConnectionsSheet";
@@ -181,13 +182,19 @@ export function BrnoGoApp() {
   const walkMin = (hasRealPosition && selected ? selected.walkMin : 0) + settings.exitBufferMin;
   const locationProblem = location.status === "denied" || location.status === "unavailable";
 
+  // úvodní obrazovka s projíždějící šalinou/trolejbusem/autobusem – vždy na stejném místě stromu,
+  // aby se při načtení nastavení nespustila znovu; zmizí, až je appka připravená (1,2–3 s)
+  const splash = <Splash key="splash" ready={loaded && !stopsApi.loading} />;
+
   if (!loaded) {
-    // čas i nastavení jsou známé až v prohlížeči – do té doby jednoduchý splash (bez hydratačních rozdílů)
+    // čas i nastavení jsou známé až v prohlížeči – do té doby jen úvodní obrazovka (bez hydratačních rozdílů)
     return (
-      <div className="flex min-h-dvh items-center justify-center" aria-busy="true">
-        <ServiceWorkerRegister />
-        <span className="animate-pulse2 text-2xl font-black text-accent">BrnoGo</span>
-      </div>
+      <>
+        {splash}
+        <div className="min-h-dvh" aria-busy="true">
+          <ServiceWorkerRegister />
+        </div>
+      </>
     );
   }
 
@@ -195,6 +202,8 @@ export function BrnoGoApp() {
   const greeting = hour < 5 ? "Dobrou noc" : hour < 10 ? "Dobré ráno" : hour < 12 ? "Dobré dopoledne" : hour < 18 ? "Dobré odpoledne" : "Dobrý večer";
 
   return (
+    <>
+    {splash}
     <div className="mx-auto min-h-dvh max-w-xl pb-32">
       <ServiceWorkerRegister />
       <header className="sticky top-0 z-30 border-b border-line/50 bg-bg pt-safe">
@@ -400,5 +409,6 @@ export function BrnoGoApp() {
         }}
       />
     </div>
+    </>
   );
 }

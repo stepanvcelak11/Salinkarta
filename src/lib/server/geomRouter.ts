@@ -22,6 +22,8 @@ const M = 111_320;
 interface TileLine {
   kind: string;
   detail: string;
+  /** most nebo tunel – s ničím pod/nad sebou se nekříží */
+  level: boolean;
   /** [lon, lat] */
   pts: [number, number][];
 }
@@ -107,13 +109,14 @@ async function loadTile(x: number, y: number): Promise<TileLine[]> {
       if (f.type !== 2) continue;
       const kind = String(f.properties.kind ?? "");
       const detail = String(f.properties.kind_detail ?? "");
+      const level = !!(f.properties.is_bridge || f.properties.is_tunnel || (Number(f.properties.level) || 0) !== 0);
       const ext = f.extent;
       for (const ring of f.loadGeometry()) {
         if (ring.length < 2) continue;
         // ořez přesně na hranu dlaždice: sousední dlaždice pak mají v místě hrany stejný bod
         // (jinak by se ulice přes hranu bez lomového bodu v překryvu rozpadla na dva kusy)
         for (const part of clipToTile(ring.map((pt) => [pt.x, pt.y] as [number, number]), ext)) {
-          out.push({ kind, detail, pts: part.map(([px, py]) => [tile2lon(x + px / ext), tile2lat(y + py / ext)] as [number, number]) });
+          out.push({ kind, detail, level, pts: part.map(([px, py]) => [tile2lon(x + px / ext), tile2lat(y + py / ext)] as [number, number]) });
         }
       }
     }
@@ -159,6 +162,7 @@ function buildGraph(lines: TileLine[], profile: Profile, lat0: number, lon0: num
   const adj: { to: number; w: number }[][] = [];
   const grid = new Map<string, number[]>();
   const segs: [number, number, number][] = []; // [a, b, factor]
+  const segLevel: boolean[] = [];
   const CELL = 1.2;
   const node = (lon: number, lat: number) => {
     const x = (lon - lon0) * kx;
@@ -188,10 +192,82 @@ function buildGraph(lines: TileLine[], profile: Profile, lat0: number, lon0: num
       adj[prev].push({ to: cur, w: d * f });
       adj[cur].push({ to: prev, w: d * f });
       segs.push([prev, cur, f]);
+      segLevel.push(ln.level);
       prev = cur;
     }
   }
+  if (profile === "walk") healCrossings(xy, adj, segs, segLevel);
   return { xy, adj, segs };
+}
+
+/**
+ * „Zacelení“ pěší sítě: v datech dlaždic (zjednodušených) se cesty často kříží nebo dobíhají
+ * k jiné cestě bez společného bodu – graf by je bral jako nespojené a trasa by šla oklikou.
+ * Tady se doplní uzel do každého křížení a konec cesty do 2,5 m od jiné cesty se k ní připojí.
+ * Mosty a tunely se s okolím nekříží (lávka nad silnicí ≠ přechod).
+ */
+function healCrossings(xy: number[], adj: { to: number; w: number }[][], segs: [number, number, number][], segLevel: boolean[]) {
+  const C = 25;
+  const cells = new Map<string, number[]>();
+  segs.forEach(([a, b], i) => {
+    const x0 = Math.floor(Math.min(xy[2 * a], xy[2 * b]) / C), x1 = Math.floor(Math.max(xy[2 * a], xy[2 * b]) / C);
+    const y0 = Math.floor(Math.min(xy[2 * a + 1], xy[2 * b + 1]) / C), y1 = Math.floor(Math.max(xy[2 * a + 1], xy[2 * b + 1]) / C);
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++) {
+        const k = `${x},${y}`;
+        const c = cells.get(k);
+        if (c) c.push(i);
+        else cells.set(k, [i]);
+      }
+  });
+  const link = (px: number, py: number, ends: [number, number, number][]) => {
+    const id = adj.length;
+    xy.push(px, py);
+    adj.push([]);
+    for (const [n, , f] of ends) {
+      const w = Math.hypot(xy[2 * n] - px, xy[2 * n + 1] - py) * f + 0.5;
+      adj[id].push({ to: n, w });
+      adj[n].push({ to: id, w });
+    }
+  };
+  const done = new Set<number>();
+  for (const list of cells.values()) {
+    if (list.length < 2) continue;
+    for (let i = 0; i < list.length; i++)
+      for (let j = i + 1; j < list.length; j++) {
+        const si = list[i], sj = list[j];
+        const pk = si < sj ? si * 1e6 + sj : sj * 1e6 + si;
+        if (done.has(pk)) continue;
+        done.add(pk);
+        if (segLevel[si] || segLevel[sj]) continue;
+        const [a, b, fa] = segs[si];
+        const [c, d, fc] = segs[sj];
+        if (a === c || a === d || b === c || b === d) continue;
+        const ax = xy[2 * a], ay = xy[2 * a + 1], bx = xy[2 * b], by = xy[2 * b + 1];
+        const cx = xy[2 * c], cy = xy[2 * c + 1], dx = xy[2 * d], dy = xy[2 * d + 1];
+        const rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy;
+        const den = rx * sy - ry * sx;
+        if (Math.abs(den) > 1e-9) {
+          const t = ((cx - ax) * sy - (cy - ay) * sx) / den;
+          const u = ((cx - ax) * ry - (cy - ay) * rx) / den;
+          if (t > 0 && t < 1 && u > 0 && u < 1) {
+            link(ax + t * rx, ay + t * ry, [[a, 0, fa], [b, 0, fa], [c, 0, fc], [d, 0, fc]]);
+            continue;
+          }
+        }
+        // konec jedné cesty těsně u druhé (T-křižovatka bez společného bodu)
+        for (const [e, sa, sb, f] of [[a, c, d, fc], [b, c, d, fc], [c, a, b, fa], [d, a, b, fa]] as const) {
+          if (adj[e].length > 1) continue; // není konec cesty
+          const ex = xy[2 * e], ey = xy[2 * e + 1];
+          const qx = xy[2 * sa], qy = xy[2 * sa + 1], wx = xy[2 * sb] - qx, wy = xy[2 * sb + 1] - qy;
+          const l2 = wx * wx + wy * wy;
+          if (!l2) continue;
+          const t = Math.max(0, Math.min(1, ((ex - qx) * wx + (ey - qy) * wy) / l2));
+          const px = qx + t * wx, py = qy + t * wy;
+          if (Math.hypot(px - ex, py - ey) <= 2.5) link(px, py, [[e, 0, 1], [sa, 0, f], [sb, 0, f]]);
+        }
+      }
+  }
 }
 
 /**
@@ -397,8 +473,15 @@ export async function routeChain(profile: Profile, pts: LatLon[]): Promise<{ pat
   parts.forEach((part, i) => {
     if (part) {
       matched++;
-      out.push(...part.slice(1));
+      // jízda: jen po silnici/kolejích (bez přípojek k bodům nástupišť – jinak „háčky“ u zastávek);
+      // chůze naopak začíná a končí přesně v bodě (poloha, nástupiště)
+      if (profile !== "walk" && part.length > 3) out.push(...part.slice(1, -1));
+      else out.push(...part.slice(1));
     } else out.push(pts[i + 1]);
   });
+  if (profile !== "walk" && out.length > 2 && matched > 0) {
+    // první bod (nástupiště) taky pryč, pokud začátek jde po síti
+    if (parts[0] && parts[0].length > 3) out.shift();
+  }
   return { path: out, matched };
 }

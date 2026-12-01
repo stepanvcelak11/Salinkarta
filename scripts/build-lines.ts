@@ -81,7 +81,9 @@ function simplify(p: LatLon[], tol: number): LatLon[] {
       let mg = merged.get(mk);
       if (!mg) merged.set(mk, (mg = { m: s.mode === "tram" ? 0 : s.mode === "trolleybus" ? 1 : 2, lines: new Set(), coords: null }));
       s.lines.forEach((l) => mg!.lines.add(l));
-      if (path && !mg.coords) mg.coords = simplify(path, 1.5).map((p) => [r5(p.lon), r5(p.lat)] as [number, number]);
+      // do mapy jen část po silnici/kolejích – bez přípojky k bodu nástupiště (jinak „háček“ u zastávky)
+      const onNet = path && path.length > 3 ? path.slice(1, -1) : path;
+      if (onNet && !mg.coords) mg.coords = simplify(onNet, 1.5).map((p) => [r5(p.lon), r5(p.lat)] as [number, number]);
       if (done % 250 === 0) console.log(`${done}/${segs.size} ok ${ok} · ${Math.round((Date.now() - t0) / 1000)} s`);
     }
   };
