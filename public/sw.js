@@ -1,5 +1,5 @@
 /* BrnoGo service worker – offline cache statických souborů a posledních dat */
-const VERSION = "brnogo-v3";
+const VERSION = "brnogo-v4";
 const STATIC_CACHE = `${VERSION}-static`;
 const DATA_CACHE = `${VERSION}-data`;
 const PRECACHE = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon.svg", "/icons/favicon-32.png"];
@@ -100,6 +100,11 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // síť linek se při nové verzi mění – z mezipaměti hned, na pozadí aktualizovat
+  if (url.pathname === "/map/linky.json") {
+    event.respondWith(staleWhileRevalidate(request, DATA_CACHE));
+    return;
+  }
   if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/map/")) {
     event.respondWith(cacheFirst(request));
     return;
