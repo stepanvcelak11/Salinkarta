@@ -38,20 +38,31 @@ export function BottomSheet({ open, onClose, title, subtitle, children, footer, 
     return () => window.clearTimeout(t);
   }, [open]);
 
+  // onClose bývá nová funkce při každém překreslení – držíme ji v refu, aby se efekt níže
+  // nespouštěl znovu (jinak by panel opakovaně kradl fokus z políček a zavíral klávesnici)
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCloseRef.current();
     document.addEventListener("keydown", onKey);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const t = window.setTimeout(() => panelRef.current?.focus(), 60);
+    // fokus na panel jen jednou po otevření a jen pokud uživatel mezitím nepíše do políčka uvnitř
+    const t = window.setTimeout(() => {
+      const panel = panelRef.current;
+      if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+    }, 60);
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
       window.clearTimeout(t);
-      if (lastFocus.current instanceof HTMLElement) lastFocus.current.focus();
+      const prev = lastFocus.current;
+      // vrátit fokus jen na tlačítka apod., ne do textových polí (otevřelo by to klávesnici)
+      if (prev instanceof HTMLElement && !(prev instanceof HTMLInputElement) && !(prev instanceof HTMLTextAreaElement)) prev.focus({ preventScroll: true });
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     startY.current = e.clientY;
@@ -66,9 +77,9 @@ export function BottomSheet({ open, onClose, title, subtitle, children, footer, 
     if (startY.current === null) return;
     startY.current = null;
     setDragging(false);
-    if (drag > 110) onClose();
+    if (drag > 110) onCloseRef.current();
     setDrag(0);
-  }, [drag, onClose]);
+  }, [drag]);
 
   if (!mounted) return null;
 

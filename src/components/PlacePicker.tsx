@@ -47,11 +47,7 @@ export function PlacePicker({ label, value, stops, position, onPick, stopsOnly =
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (open) {
-      setQ("");
-      const t = window.setTimeout(() => inputRef.current?.focus(), 30);
-      return () => window.clearTimeout(t);
-    }
+    if (open) setQ("");
   }, [open]);
 
   const results = useMemo(() => {
@@ -92,6 +88,7 @@ export function PlacePicker({ label, value, stops, position, onPick, stopsOnly =
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
         <input
           ref={inputRef}
+          autoFocus
           className="input pl-9 pr-10"
           placeholder="Začni psát název zastávky…"
           value={q}
