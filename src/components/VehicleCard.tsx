@@ -40,7 +40,7 @@ export function VehicleCard({ id, onClose, onFollow, className = "" }: { id: num
         <p className="text-sm font-bold">{info.name}</p>
         <p className="text-[11px] text-muted">
           {!v.scheduled && <>ev. č. {v.fleet ?? v.id} · </>}
-          {info.lengthM} m{info.since ? ` · v Brně od ${info.since}` : ""}
+          {info.lengthM.toLocaleString("cs-CZ")} m{info.since ? ` · v Brně od ${info.since}` : ""}
         </p>
         <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-bold">
           <span className={`flex items-center gap-1 rounded-full px-2 py-1 ${floorWarn ? (accessible ? "bg-tram/15 text-tram" : "bg-warn/15 text-warn") : "bg-ok/15 text-ok"}`}>

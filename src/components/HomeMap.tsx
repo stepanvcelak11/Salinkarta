@@ -52,7 +52,7 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
       <button
         type="button"
         onClick={() => ctx.current?.map.flyTo({ center: [(user ?? center).lon, (user ?? center).lat], zoom: 15.5, pitch: 0, duration: 900 })}
-        className="absolute right-2 top-2 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-card/95 shadow-card active:scale-95"
+        className="absolute right-2 top-[max(0.5rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-card/95 shadow-card active:scale-95"
         aria-label="Zpět na mou polohu"
       >
         <LocateFixed className="h-5 w-5 text-bus" />

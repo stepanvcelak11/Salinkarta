@@ -7,13 +7,13 @@
   --card: 255 255 255;
   --card-2: 239 241 246;
   --ink: 20 23 31;
-  --muted: 105 112 128;
+  --muted: 89 96 112;
   --line: 226 229 236;
   --accent-light: 200 20 31;
-  --accent-dark: 240 62 70;
+  --accent-dark: 255 92 98;
   --accent: var(--accent-light);
-  --ok: 22 150 74;
-  --warn: 226 120 0;
+  --ok: 14 116 54;
+  --warn: 180 83 0;
   color-scheme: light;
 }
 
@@ -44,6 +44,19 @@
   --warn: 255 159 40;
   color-scheme: dark;
 }
+
+/* tmavý motiv: plné plochy v barvě zvýraznění tmavším odstínem (bílý text musí být čitelný),
+   text v barvách linek světlejší (tmavě modrá na tmavém pozadí by splývala) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .bg-accent { background-color: rgb(var(--accent-light)); }
+  :root:not([data-theme="light"]) .text-bus { color: #5aa9ee; }
+  :root:not([data-theme="light"]) .text-tram { color: #ff6b70; }
+  :root:not([data-theme="light"]) .text-trolley { color: #3fcf7c; }
+}
+:root[data-theme="dark"] .bg-accent { background-color: rgb(var(--accent-light)); }
+:root[data-theme="dark"] .text-bus { color: #5aa9ee; }
+:root[data-theme="dark"] .text-tram { color: #ff6b70; }
+:root[data-theme="dark"] .text-trolley { color: #3fcf7c; }
 
 /* vysoký kontrast z Nastavení: tmavší vedlejší text, výraznější okraje a fokus */
 :root[data-contrast="high"] {
@@ -107,7 +120,8 @@ body {
     @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 font-semibold transition active:scale-[.98] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
   }
   .btn-primary {
-    @apply btn bg-accent text-white min-h-11;
+    @apply btn text-white min-h-11;
+    background-color: rgb(var(--accent-light));
   }
   .btn-soft {
     @apply btn bg-card-2 text-ink min-h-11;

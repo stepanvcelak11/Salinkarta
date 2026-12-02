@@ -321,7 +321,7 @@ export function BrnoGoApp() {
             setSheet("connections");
           }}
         />
-        {!wide && !online && <span className="absolute left-2 top-2 z-10 rounded-full bg-warn px-2.5 py-1 text-xs font-bold text-white shadow-card">Offline</span>}
+        {!wide && !online && <span className="absolute left-2 top-[max(0.5rem,env(safe-area-inset-top))] z-10 rounded-full bg-warn px-2.5 py-1 text-xs font-bold text-white shadow-card">Offline</span>}
       </div>
     )}
     <div

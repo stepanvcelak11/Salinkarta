@@ -158,6 +158,8 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           fadeDuration: 150,
         });
         mapRef.current = map;
+        // pro automatické testy (Playwright) – poslední otevřená mapa
+        (window as unknown as { __brnogoMap?: MlMap }).__brnogoMap = map;
         map.touchZoomRotate.disableRotation();
         map.addControl(new lib.NavigationControl({ showCompass: false }), "bottom-right");
         map.getCanvas().addEventListener("webglcontextlost", () => {
@@ -349,7 +351,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
       {cardId !== null && (
         <VehicleCard
           id={cardId}
-          className="absolute inset-x-2 top-2 z-20 mx-auto max-w-sm"
+          className="absolute inset-x-2 top-[max(0.5rem,env(safe-area-inset-top))] z-20 mx-auto max-w-sm"
           onClose={() => setCardId(null)}
           onFollow={() => {
             followRef.current(cardId);

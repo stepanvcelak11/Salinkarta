@@ -18,7 +18,8 @@ export function applyAppearance(a: Settings["appearance"]) {
   root.style.setProperty("--accent-light", light);
   root.style.setProperty("--accent-dark", dark);
   root.style.fontSize = a.textScale === 1 ? "" : `${Math.round(a.textScale * 100)}%`;
-  if (a.contrast === "high") root.dataset.contrast = "high";
+  // vysoký kontrast: z Nastavení, nebo když ho chce systém (Zvýšit kontrast v telefonu)
+  if (a.contrast === "high" || window.matchMedia?.("(prefers-contrast: more)").matches) root.dataset.contrast = "high";
   else delete root.dataset.contrast;
   if (a.reduceMotion) root.dataset.motion = "reduce";
   else delete root.dataset.motion;

@@ -51,11 +51,11 @@ export const ACCENTS = ["red", "blue", "green", "purple", "orange", "pink"] as c
 export type Accent = (typeof ACCENTS)[number];
 /** barva zvýraznění: [světlý motiv, tmavý motiv] jako „r g b“ */
 export const ACCENT_RGB: Record<Accent, [string, string, string]> = {
-  red: ["200 20 31", "240 62 70", "Červená"],
+  red: ["200 20 31", "255 92 98", "Červená"],
   blue: ["10 108 183", "77 160 235", "Modrá"],
   green: ["0 133 58", "52 199 112", "Zelená"],
   purple: ["110 60 200", "170 130 255", "Fialová"],
-  orange: ["214 98 0", "255 159 40", "Oranžová"],
+  orange: ["184 82 0", "255 159 40", "Oranžová"],
   pink: ["200 30 110", "255 100 170", "Růžová"],
 };
 

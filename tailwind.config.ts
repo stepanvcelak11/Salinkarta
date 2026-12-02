@@ -15,7 +15,7 @@ export default {
         line: "rgb(var(--line) / <alpha-value>)",
         accent: "rgb(var(--accent) / <alpha-value>)",
         tram: "#D8232A",
-        trolley: "#00913F",
+        trolley: "#00843A",
         bus: "#0A6CB7",
         night: "#24305E",
         ok: "rgb(var(--ok) / <alpha-value>)",
