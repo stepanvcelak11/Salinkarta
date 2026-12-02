@@ -109,7 +109,7 @@ export function SharedTripView() {
           }}
         />
       </div>
-      <section className="-mt-5 flex-1 rounded-t-3xl bg-bg px-4 pb-safe pt-4 shadow-sheet">
+      <section className="relative z-10 -mt-5 flex-1 rounded-t-3xl bg-bg px-4 pb-safe pt-4 shadow-sheet">
         <p className="text-[11px] font-extrabold uppercase tracking-wider text-muted">Sdílená cesta · živě</p>
         <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold">
           <Flag className="h-6 w-6 shrink-0 text-ok" /> <span className="truncate">{trip.name ?? lastLeg!.to.name}</span>
