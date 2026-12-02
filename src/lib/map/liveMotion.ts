@@ -16,7 +16,8 @@ import type { StreamVehicle } from "../liveVehicles";
 
 export interface Track {
   pts: [number, number][];
-  stops: { d: number; t: number; name: string; id?: string }[];
+  /** u = číslo zastávky KORDIS (pro dopředné stažení další trasy) */
+  stops: { d: number; t: number; name: string; id?: string; u?: number }[];
   /** plánované průjezdy první zastávkou (epoch ms) */
   at0?: number[];
 }
@@ -50,7 +51,7 @@ export interface PreparedTrack {
   at0: number[];
   xy: [number, number][];
   cum: number[];
-  stops: { d: number; t: number; id: string }[];
+  stops: { d: number; t: number; id: string; u?: number }[];
   lat0: number;
   lon0: number;
   kx: number;
@@ -84,7 +85,7 @@ export function prepare(t: Track): PreparedTrack | null {
   const xy = t.pts.map(([la, lo]) => [(lo - lon0) * kx, (la - lat0) * M] as [number, number]);
   const cum = [0];
   for (let i = 1; i < xy.length; i++) cum.push(cum[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
-  return { at0: t.at0 ?? [], xy, cum, stops: t.stops.map((s) => ({ d: s.d, t: s.t, id: s.id ?? s.name })), lat0, lon0, kx };
+  return { at0: t.at0 ?? [], xy, cum, stops: t.stops.map((s) => ({ d: s.d, t: s.t, id: s.id ?? s.name, u: s.u })), lat0, lon0, kx };
 }
 
 function request(key: string) {
@@ -331,12 +332,25 @@ export class MotionModel {
         this.m.set(v.id, st);
       }
       const moved = st.lastLat !== v.lat || st.lastLon !== v.lon;
-      const t = key ? tracks.get(key) : null;
+      let t = key ? tracks.get(key) : null;
       if (key !== st.key) {
-        // nový úsek trasy (vůz projel zastávku) – zobrazenou polohu přepočti na novou trasu
-        st.key = key;
-        st.s = t ? project(t, st.lat, st.lon).s : null;
-        st.obsS = null;
+        const old = st.key ? tracks.get(st.key) : null;
+        if (t === undefined && old && key) {
+          // vůz nahlásil další zastávku (typicky při příjezdu na ni), nová trasa se ještě
+          // stahuje → zůstaň na staré, ta zastávku i kus za ní obsahuje (model nezmizí)
+          t = old;
+        } else {
+          // nový úsek trasy – zobrazenou polohu přepočti na novou trasu
+          st.key = key;
+          st.s = t ? project(t, st.lat, st.lon).s : null;
+          st.obsS = null;
+        }
+      }
+      // trasu od příští zastávky si stáhni dopředu, ať je přepnutí plynulé
+      if (t && v.finalU !== null) {
+        const p = project(t, v.lat, v.lon);
+        const next = t.stops.find((x) => x.d > p.s - 25 && x.d > 0);
+        if (next?.u) request(`${v.line}:${next.u}:${v.finalU}`);
       }
       // hlášení bez změny polohy je většinou jen zopakovaná stará poloha (vůz ji posílá
       // jednou za ~20 s) – čas pozorování posouváme jen při skutečném posunu
@@ -420,7 +434,7 @@ export class MotionModel {
         st.lon += (st.v.lon - st.lon) * k;
         st.bearing = st.v.bearing;
       }
-      out.push({ id, v: st.v, lat: st.lat, lon: st.lon, bearing: st.bearing, track: t && st.s !== null ? t : null, s: st.s ?? 0 });
+      out.push({ id, v: st.v, lat: st.lat, lon: st.lon, bearing: st.bearing, track: t && st.s !== null && st.obsS !== null ? t : null, s: st.s ?? 0 });
     }
     return out;
   }

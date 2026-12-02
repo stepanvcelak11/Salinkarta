@@ -27,7 +27,7 @@ export interface Track {
   /** body tvaru [lat, lon] */
   pts: [number, number][];
   /** zastávky na trase: vzdálenost od začátku (m) a plánovaný čas od první zastávky (min) */
-  stops: { d: number; t: number; name: string; id: string }[];
+  stops: { d: number; t: number; name: string; id: string; u?: number }[];
   /** plánované odjezdy z první zastávky trasy (epoch ms) pro spoje kolem teď – podle jízdního řádu */
   at0?: number[];
 }
@@ -98,7 +98,7 @@ async function buildTrack(idx: NetworkIndex, line: string, lastU: number, finalU
       for (const q of seg.slice(1)) add(q);
       // zastávka = nejbližší bod tvaru k nástupišti (konce úseků jsou zkrácené na síť)
     }
-    out.push({ d: Math.round(total), t: p.offsets[i] - p.offsets[j], name: stops[p.stops[i]].name, id: stops[p.stops[i]].id });
+    out.push({ d: Math.round(total), t: p.offsets[i] - p.offsets[j], name: stops[p.stops[i]].name, id: stops[p.stops[i]].id, u: stops[p.stops[i]].u?.[0] });
   }
   // varianty se stejnými příštími zastávkami (jiný začátek trasy, jiný kalendář)
   const next = p.stops.slice(j, end + 1).join(",");
