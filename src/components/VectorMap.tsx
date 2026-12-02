@@ -9,6 +9,7 @@ import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMa
 import { attachLiveVehicles, type LiveHandle, type LiveLayerOptions } from "@/lib/map/liveLayer";
 import type { LatLon, Stop } from "@/lib/types";
 import { LiveSourceBadge } from "./LiveSourceBadge";
+import { VehicleCard } from "./VehicleCard";
 
 export type MapLib = typeof import("maplibre-gl");
 
@@ -105,6 +106,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
   const [is3d, setIs3d] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
+  const [cardId, setCardId] = useState<number | null>(null);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const liveHandleRef = useRef<LiveHandle | null>(null);
@@ -201,7 +203,16 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           }
           const live = liveRef.current;
           variantRef.current = variant;
-          if (live) liveHandleRef.current = cleanupLive = attachLiveVehicles(map, live === true ? {} : live);
+          if (live) {
+            liveHandleRef.current = cleanupLive = attachLiveVehicles(map, live === true ? {} : live);
+            // klepnutí na vůz → karta vozu (typ, nízká podlaha, zpoždění)
+            map.on("click", "vozy", (e) => {
+              const id = Number(e.features?.[0]?.properties?.id);
+              if (id) setCardId(id);
+            });
+            map.on("mouseenter", "vozy", () => map && (map.getCanvas().style.cursor = "pointer"));
+            map.on("mouseleave", "vozy", () => map && (map.getCanvas().style.cursor = ""));
+          }
           cleanupReady = onReadyRef.current?.({ map, lib, variant, set3d: (on, view) => set3dRef.current(on, view), follow: (id, onEnd) => followRef.current(id, onEnd) });
           setLoading(false);
           setReady(true);
@@ -335,6 +346,17 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
         </button>
       )}
       {liveVehicles && !loading && <LiveSourceBadge className="absolute bottom-2 right-12 z-10" />}
+      {cardId !== null && (
+        <VehicleCard
+          id={cardId}
+          className="absolute inset-x-2 top-2 z-20 mx-auto max-w-sm"
+          onClose={() => setCardId(null)}
+          onFollow={() => {
+            followRef.current(cardId);
+            setCardId(null);
+          }}
+        />
+      )}
       {children}
     </div>
   );

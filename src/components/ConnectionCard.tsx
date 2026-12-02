@@ -2,13 +2,15 @@
 
 import { ChevronDown, Clock, Footprints, Map as MapIcon, Navigation2, Repeat, Share2, Users } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { observeLeg, typicalDelay } from "@/lib/delays";
 import { CROWD_LABEL, estimateCrowd, type CrowdLevel } from "@/lib/crowd";
 import { formatClock, formatIn } from "@/lib/time";
 import type { Connection, LatLon, Leg } from "@/lib/types";
 import { CatchBadge } from "./CatchBadge";
 import { legDelay, shownWalkMinutes } from "@/lib/catch";
 import { LineBadge } from "./LineBadge";
+import { useMapPrefs } from "./MapPrefs";
 
 const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
   ssr: false,
@@ -48,6 +50,20 @@ export function CrowdChip({ line, mode, at }: { line: string; mode: Leg["mode"];
 }
 
 /** Textové shrnutí spoje pro sdílení. */
+/** „Obvykle +3 min“ – z vlastní historie skutečných zpoždění tohoto spoje. */
+export function UsualChip({ leg }: { leg: Leg }) {
+  const { learnDelays } = useMapPrefs();
+  const t = useMemo(() => (learnDelays ? typicalDelay(leg.line, leg.fromStopId, leg.departure) : null), [learnDelays, leg.line, leg.fromStopId, leg.departure]);
+  if (!t) return null;
+  const late = t.median >= 1;
+  return (
+    <span className={`chip ${late ? "bg-warn/10 text-warn" : "bg-ok/10 text-ok"}`} title={`Podle ${t.days} dní, kdy jsem tenhle spoj sledoval`}>
+      <Clock className="h-3.5 w-3.5" /> {late ? `obvykle +${t.median} min` : "obvykle včas"}
+      <span className="font-normal opacity-75">· {t.days} dní</span>
+    </span>
+  );
+}
+
 export function connectionText(c: Connection, targetName?: string): string {
   const parts = c.legs.map((l, i) => `${i === 0 ? "" : "→ přestup: "}${l.line} v ${formatClock(l.departure)} z ${l.fromStopName}${l.fromPlatform?.code ? ` (nást. ${l.fromPlatform.code})` : ""} do ${l.toStopName}`);
   return `Jedu: ${parts.join(" ")}. ${targetName ? `V cíli (${targetName})` : "V cíli"} asi v ${formatClock(c.arrival)}.`;
@@ -149,6 +165,7 @@ const VEHICLE_WORD: Record<Leg["mode"], string> = { tram: "Šalina", trolleybus:
 
 /** Živě: kde je teď vůz, kterým pojedeš. */
 function LiveLine({ vehicle, mode }: { vehicle: NonNullable<Leg["vehicle"]>; mode: Leg["mode"] }) {
+  const { accessible } = useMapPrefs();
   const n = vehicle.stopsAway;
   const where =
     n === 0 ? "už je na zastávce" : `je u zastávky ${vehicle.lastStopName} · ${n} ${n === 1 ? "zastávka" : n < 5 ? "zastávky" : "zastávek"} před tebou`;
@@ -161,6 +178,11 @@ function LiveLine({ vehicle, mode }: { vehicle: NonNullable<Leg["vehicle"]>; mod
       <span className="min-w-0">
         <b>Živě:</b> {VEHICLE_WORD[mode]} č. {vehicle.id} {where}
         {vehicle.lowFloor && <span className="text-muted"> · nízkopodlažní</span>}
+        {!vehicle.lowFloor && (
+          <b className={accessible ? "mt-1 block rounded-md bg-tram/15 px-1.5 py-0.5 text-tram" : "text-warn"}>
+            {accessible ? " ♿ Vysoká podlaha – se schody. Zvaž další spoj." : " · vysoká podlaha"}
+          </b>
+        )}
       </span>
     </p>
   );
@@ -180,6 +202,11 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
   const minutesTo = (realDeparture - now) / 60_000;
   const altOrigin = connection.originWalkMin !== undefined;
   const effectiveWalk = altOrigin ? connection.originWalkMin! + exitBufferMin : walkMin;
+  const { learnDelays } = useMapPrefs();
+  // učení zpoždění: živý vůz těsně před odjezdem = skutečné zpoždění spoje
+  useEffect(() => {
+    if (learnDelays) connection.legs.forEach((l) => observeLeg(l, now));
+  }, [learnDelays, connection, now]);
 
   const share = async () => {
     const text = connectionText(connection, target?.name);
@@ -225,6 +252,7 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
 
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <CrowdChip line={first.line} mode={first.mode} at={first.departure} />
+          {liveLate === null && <UsualChip leg={first} />}
           {extra}
         </div>
 

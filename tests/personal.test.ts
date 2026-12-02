@@ -176,3 +176,70 @@ describe("být tam do", async () => {
     expect(by - latest).toBeLessThan(40 * 60_000);
   });
 });
+
+// ---- nové: zpoždění z historie, sdílení cesty, odznaky, typy vozů ----------------------------
+import { observeLeg, typicalDelay } from "@/lib/delays";
+import { decodeTrip, encodeTrip } from "@/lib/tripShare";
+import { computeBadges } from "@/lib/achievements";
+import { fleetInfo } from "@/lib/fleet";
+import { accessibleParams } from "@/lib/network/queries";
+import type { Leg as LegT } from "@/lib/types";
+
+describe("obvyklé zpoždění", () => {
+  it("medián z více dnů, jen ve stejném typu dne a okně ±15 min", () => {
+    // pondělí 3.–21. 11. 2025 (pracovní dny), odjezd 7:42 Praha
+    const base = Date.parse("2025-11-03T06:42:00Z");
+    const leg = (dayOffset: number, delay: number) =>
+      ({ line: "4", fromStopId: "ceska", departure: base + dayOffset * 86_400_000, delayMin: delay, vehicle: { id: 1 } }) as unknown as LegT;
+    expect(typicalDelay("4", "ceska", base)).toBeNull();
+    [0, 1, 2, 3, 4].forEach((d, i) => observeLeg(leg(d, [2, 3, 3, 5, 1][i]), base + d * 86_400_000 - 60_000));
+    const t = typicalDelay("4", "ceska", base + 7 * 86_400_000);
+    expect(t?.median).toBe(3);
+    expect(t?.days).toBe(5);
+    // víkend se nepočítá
+    expect(typicalDelay("4", "ceska", base + 5 * 86_400_000)).toBeNull();
+    // daleko před odjezdem se neměří
+    observeLeg(leg(8, 9), base + 8 * 86_400_000 - 20 * 60_000);
+    expect(typicalDelay("4", "ceska", base)?.days).toBe(5);
+  });
+});
+
+describe("sdílení cesty", () => {
+  it("zakóduje a rozbalí cestu", () => {
+    const c = {
+      id: "x",
+      legs: [
+        { line: "4", mode: "tram", fromStopName: "Česká", toStopName: "Hlavní nádraží", departure: 1_700_000_000_000, arrival: 1_700_000_420_000, path: [{ name: "Česká", lat: 49.1979, lon: 16.6059, time: 0 }, { name: "Hlavní nádraží", lat: 49.1918, lon: 16.6129, time: 0 }] },
+      ],
+      arrival: 1_700_000_600_000,
+      transfers: 0,
+    };
+    const trip = { id: "t", startedAt: 0, connection: c, target: { lat: 49.19, lon: 16.61, name: "Nádraží" }, walkMin: 0, vehicleIds: [1923], told: [], boarded: [] } as never;
+    const d = decodeTrip(encodeTrip(trip, 1_700_000_600_000, []));
+    expect(d?.name).toBe("Nádraží");
+    expect(d?.legs[0].vehicleId).toBe(1923);
+    expect(d?.legs[0].from.name).toBe("Česká");
+    expect(decodeTrip("nesmysl")).toBeNull();
+  });
+});
+
+describe("odznaky a vozy", () => {
+  it("počítá postup odznaků", () => {
+    const log = { at: 0, dep: Date.parse("2025-11-03T03:50:00Z"), arr: 0, lines: ["N89", "4"], modes: ["bus", "tram"], km: 12, rideMin: 20, waitMin: 2, from: "A", to: "B", transfers: 1, lateMin: 0 } as never;
+    const b = computeBadges([log], { "1": "tram", "4": "tram" });
+    expect(b.find((x) => x.id === "first")?.done).toBe(true);
+    expect(b.find((x) => x.id === "night")?.done).toBe(true);
+    expect(b.find((x) => x.id === "early")?.done).toBe(true);
+    expect(b.find((x) => x.id === "alltrams")?.progressText).toBe("1 / 2");
+  });
+  it("typ vozu a nízká podlaha ze streamu", () => {
+    expect(fleetInfo({ mode: "tram", id: 1923, lowFloor: true }).name).toMatch(/13T/);
+    expect(fleetInfo({ mode: "tram", id: 1601, lowFloor: false }).floor).toBe("none");
+    expect(fleetInfo({ mode: "bus", id: 2101, lowFloor: true }).type).toBe("BUS18");
+  });
+  it("bezbariérově = delší přestupy", () => {
+    const p = { transferMin: 2, transferPenaltyMin: 3, transferWalkFactor: 1, transferBufferMin: 0 };
+    expect(accessibleParams(p, false)).toBe(p);
+    expect(accessibleParams(p, true)).toEqual({ transferMin: 4, transferPenaltyMin: 5, transferWalkFactor: 1.5, transferBufferMin: 2 });
+  });
+});

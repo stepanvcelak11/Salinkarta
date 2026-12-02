@@ -1,8 +1,10 @@
 "use client";
 
-import { AlarmClock, BellRing, Check, ChevronRight, Footprints, Navigation2, OctagonAlert, Sun, Users, X } from "lucide-react";
+import { AlarmClock, BellRing, Check, ChevronRight, Footprints, Navigation2, OctagonAlert, Share2, Sun, Users, X } from "lucide-react";
+import { encodeTrip, shareUrl } from "@/lib/tripShare";
 import dynamic from "next/dynamic";
 import { useState } from "react";
+import { useMapPrefs } from "../MapPrefs";
 import type { TripApi } from "@/hooks/useTrip";
 import { useApi } from "@/hooks/useApi";
 import { CROWD_LABEL, reportCrowd, type CrowdLevel } from "@/lib/crowd";
@@ -104,8 +106,10 @@ interface Props {
 /** Probíhající cesta: co teď, kde je vůz, přestupy, budík a náhradní spojení. */
 export function TripSheet({ open, onClose, api, user, now, alerts, onAlerts, walkSpeedKmh, detour, style, onSwitch }: Props) {
   const { trip, state } = api;
+  const { accessible } = useMapPrefs();
   const [perm, setPerm] = useState<NotifyPermission>(() => (typeof window === "undefined" ? "unsupported" : notifyPermission()));
   const [reported, setReported] = useState<string | null>(null);
+  const [shared, setShared] = useState(false);
   const t = trip ? phaseText(trip, state) : null;
   const ph = state?.phase;
   const legs = trip?.connection.legs ?? [];
@@ -115,7 +119,7 @@ export function TripSheet({ open, onClose, api, user, now, alerts, onAlerts, wal
   const from = tr ? legs[tr.leg - 1] : null;
   const altUrl =
     open && miss && trip?.target && from
-      ? `/api/connections?${new URLSearchParams({ from: from.toStopId, toLat: String(trip.target.lat), toLon: String(trip.target.lon), limit: "3", at: String(Math.round(tr!.arriveAt + 60_000)), speed: String(walkSpeedKmh), detour: String(detour), style })}`
+      ? `/api/connections?${new URLSearchParams({ from: from.toStopId, toLat: String(trip.target.lat), toLon: String(trip.target.lon), limit: "3", at: String(Math.round(tr!.arriveAt + 60_000)), speed: String(walkSpeedKmh), detour: String(detour), style, ...(accessible ? { acc: "1" } : {}) })}`
       : null;
   const alts = useApi<ConnectionsResponse>(altUrl);
   const curLeg = ph && (ph.kind === "ride" || ph.kind === "wait") ? ph.leg : 0;
@@ -136,9 +140,33 @@ export function TripSheet({ open, onClose, api, user, now, alerts, onAlerts, wal
       }
       subtitle={state ? `v cíli odhadem ${formatClock(state.arrival)}` : undefined}
       footer={
-        <button type="button" className="btn-soft w-full" onClick={() => (api.stop(), onClose())}>
-          <X className="h-4 w-4" /> {ph?.kind === "done" || ph?.kind === "walk" ? "Jsem v cíli – ukončit" : "Ukončit cestu"}
-        </button>
+        <div className="flex gap-2">
+          {trip && ph?.kind !== "done" && (
+            <button
+              type="button"
+              className="btn-primary flex-1 px-2 text-sm"
+              onClick={async () => {
+                const url = shareUrl(encodeTrip(trip, state?.arrival ?? trip.connection.arrival, state?.legs.map((l) => l.vehicle?.id ?? null) ?? []));
+                const text = `Jedu ${legs.map((l) => l.line).join(" → ")} do ${trip.target?.name ?? legs[legs.length - 1].toStopName}, tady mě uvidíš živě:`;
+                try {
+                  if (navigator.share) await navigator.share({ title: "Moje cesta MHD", text, url });
+                  else {
+                    await navigator.clipboard.writeText(`${text} ${url}`);
+                    setShared(true);
+                    window.setTimeout(() => setShared(false), 2500);
+                  }
+                } catch {
+                  /* zrušeno */
+                }
+              }}
+            >
+              <Share2 className="h-4 w-4" /> {shared ? "Odkaz zkopírován" : "Sdílet živě"}
+            </button>
+          )}
+          <button type="button" className="btn-soft flex-1 px-2 text-sm" onClick={() => (api.stop(), onClose())}>
+            <X className="h-4 w-4" /> {ph?.kind === "done" || ph?.kind === "walk" ? "Jsem v cíli" : "Ukončit cestu"}
+          </button>
+        </div>
       }
     >
       {trip && t && (

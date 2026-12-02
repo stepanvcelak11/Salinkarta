@@ -9,6 +9,7 @@
  *   dveře, lidé vystupují a odcházejí, čekající dojdou ke dveřím a nastoupí.
  *   Počty lidí jsou jen ilustrační (podle denní doby) – skutečná obsazenost veřejně není.
  */
+import { fleetType } from "../fleet";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CustomLayerInterface, Map as MlMap } from "maplibre-gl";
@@ -101,21 +102,7 @@ const TYPES: Record<string, Omit<Spec, "type">> = {
 };
 
 function typeOf(f: MotionFrame): string {
-  const id = f.v.fleet ?? f.id, lf = f.v.lowFloor;
-  if (f.v.mode === "tram") {
-    if (id >= 1901 && id <= 1999) return "13T";
-    if (id >= 1755 && id <= 1800) return "45T";
-    if (id >= 1751 && id <= 1754) return "K3";
-    if (id >= 1701 && id <= 1750) return "KT8";
-    if (id >= 1850 && id <= 1899) return "EVO2";
-    if (id >= 1801 && id <= 1849) return lf ? "03T" : "T3";
-    if (id >= 1001 && id <= 1199) return "Vario2";
-    if (id >= 1500 && id <= 1699) return "T3";
-    return lf ? "13T" : "T3";
-  }
-  if (f.v.mode === "trolleybus") return id >= 3600 && id <= 3899 ? "TR18" : "TR12";
-  // DPMB čísluje kloubové autobusy řadou 2xxx
-  return id >= 2000 && id <= 2999 ? "BUS18" : "BUS12";
+  return fleetType(f.v.mode, f.v.fleet ?? f.id, f.v.lowFloor);
 }
 
 function specFor(f: MotionFrame): Spec {

@@ -94,9 +94,11 @@ export const settingsSchema = z.object({
       theme: z.enum(THEMES).default("system"),
       accent: z.enum(ACCENTS).default("red"),
       /** velikost písma (1 = výchozí) */
-      textScale: z.number().min(0.85).max(1.4).default(1),
+      textScale: z.number().min(0.85).max(1.6).default(1),
       /** bez animací (úvodní obrazovka, částice) */
       reduceMotion: z.boolean().default(false),
+      /** vysoký kontrast (výraznější text a okraje) */
+      contrast: z.enum(["normal", "high"]).default("normal"),
     })
     .default({}),
   /** úvodní obrazovka: co a v jakém pořadí ukazovat */
@@ -126,6 +128,14 @@ export const settingsSchema = z.object({
     .default({}),
   /** v dešti a mrazu preferovat spoje s kratší chůzí a zastávky s budkou */
   weatherAware: z.boolean().default(true),
+  /** bezbariérový režim: víc času na přestupy, upozornění na vozy bez nízké podlahy */
+  accessible: z.boolean().default(false),
+  /** úvodní rozložení: klasické karty / mapa přes celou obrazovku (zkušební) */
+  layout: z.enum(["classic", "map"]).default("classic"),
+  /** učit se skutečná zpoždění spojů a počítat s nimi */
+  learnDelays: z.boolean().default(true),
+  /** úvodní průvodce už proběhl (u dřív uloženého nastavení se bere jako hotový) */
+  onboarded: z.boolean().default(true),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
@@ -151,11 +161,15 @@ export const DEFAULT_SETTINGS: Settings = {
   dock: [...DEFAULT_DOCK],
   liveVehicles: true,
   reachMap: false,
-  appearance: { theme: "system", accent: "red", textScale: 1, reduceMotion: false },
+  appearance: { theme: "system", accent: "red", textScale: 1, reduceMotion: false, contrast: "normal" },
   home: { blocks: [...DEFAULT_HOME], density: "comfy", night: "always" },
   smartOrder: true,
   alerts: { leaveLeadMin: 1, alight: true, transfer: true, keepAwake: false },
   weatherAware: true,
+  accessible: false,
+  layout: "classic",
+  learnDelays: true,
+  onboarded: false,
 };
 
 export const SETTINGS_KEY = "brnogo.settings.v1";

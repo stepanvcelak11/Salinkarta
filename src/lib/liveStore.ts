@@ -202,6 +202,9 @@ export function subscribeVehicles(fn: Listener): () => void {
   };
 }
 
+/** Poslední známý stav vozu (pro kartu vozu). */
+export const getVehicle = (id: number): StreamVehicle | null => vehicles.get(id) ?? null;
+
 /** Odkud teď jsou polohy vozů (pro štítek „podle jízdního řádu“). */
 export function subscribeSource(fn: SourceListener): () => void {
   sourceListeners.add(fn);

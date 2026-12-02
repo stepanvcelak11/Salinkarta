@@ -38,6 +38,10 @@ export interface TripLog {
   transfers: number;
   /** zpoždění, se kterým jsme dojeli (min) */
   lateMin: number;
+  /** projeté úseky: pro každý úsek body zastávek [lat, lon] (pro mapu „Projeté Brno“) */
+  segs?: [number, number][][];
+  /** názvy všech projetých zastávek */
+  stops?: string[];
 }
 
 const TRIP_KEY = "brnogo.trip.v1";
@@ -106,6 +110,8 @@ export function tripToLog(t: ActiveTrip, lateMin: number): TripLog {
     to: t.target?.name ?? legs[legs.length - 1].toStopName,
     transfers: c.transfers,
     lateMin: Math.max(0, Math.round(lateMin)),
+    segs: legs.map((l) => (l.path ?? []).map((p) => [Math.round(p.lat * 1e4) / 1e4, Math.round(p.lon * 1e4) / 1e4] as [number, number])),
+    stops: [...new Set(legs.flatMap((l) => (l.path ?? []).map((p) => p.name)))],
   };
 }
 

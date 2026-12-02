@@ -10,6 +10,8 @@ import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMa
 import { attachLiveVehicles, type LiveHandle } from "@/lib/map/liveLayer";
 import { useMapPrefs } from "./MapPrefs";
 import { LiveSourceBadge } from "./LiveSourceBadge";
+import { VehicleCard } from "./VehicleCard";
+import { getVehicle } from "@/lib/liveStore";
 import { buildStops3d, orientFromLines, platformKey, type Orientation } from "@/lib/map/stops3d";
 import { buildStyle, FONT, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
 import type { LatLon, Stop } from "@/lib/types";
@@ -75,6 +77,7 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
   const liveRef = useRef<LiveHandle | null>(null);
   /** vůz, se kterým jede kamera */
   const [riding, setRiding] = useState<{ id: number; line: string } | null>(null);
+  const [cardId, setCardId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!hasWebGL()) {
@@ -101,9 +104,7 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
           const f = e.features?.[0];
           const id = Number(f?.properties?.id);
           if (!id) return;
-          setRiding({ id, line: String(f?.properties?.line ?? "") });
-          m.easeTo({ pitch: 66, zoom: Math.max(m.getZoom(), 17.8), duration: 600 });
-          h.follow(id, () => setRiding(null));
+          setCardId(id);
         });
       }
       const pl = data.current.platforms?.platforms ?? [];
@@ -256,6 +257,22 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
             <Mountain className="h-3.5 w-3.5 text-ok" /> Terén
           </button>
         </div>
+        {cardId !== null && (
+          <VehicleCard
+            id={cardId}
+            className="absolute inset-x-2 bottom-2 z-20 mx-auto max-w-sm"
+            onClose={() => setCardId(null)}
+            onFollow={() => {
+              const m = mapRef.current, h = liveRef.current;
+              const v = getVehicle(cardId);
+              setCardId(null);
+              if (!m || !h) return;
+              setRiding({ id: cardId, line: v?.line ?? "" });
+              m.easeTo({ pitch: 66, zoom: Math.max(m.getZoom(), 17.8), duration: 600 });
+              h.follow(cardId, () => setRiding(null));
+            }}
+          />
+        )}
         {liveOn && !loading && !riding && <LiveSourceBadge className="absolute bottom-2 left-2 z-10" />}
         {riding && (
           <div className="absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
@@ -268,7 +285,7 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
         )}
       </div>
       <p className="px-1 text-[11px] text-muted">
-        Dva prsty: otáčení a naklopení.{liveOn ? " Šaliny, trolejbusy a busy jezdí živě – klepni na vůz a pojedeš s ním." : ""} Budky jsou jen tam, kde je podle OpenStreetMap opravdu mají; střecha a cedule mají barvu šaliny, trolejbusu nebo autobusu.
+        Dva prsty: otáčení a naklopení.{liveOn ? " Šaliny, trolejbusy a busy jezdí živě – klepni na vůz – uvidíš, co je to za typ, a můžeš s ním jet." : ""} Budky jsou jen tam, kde je podle OpenStreetMap opravdu mají; střecha a cedule mají barvu šaliny, trolejbusu nebo autobusu.
       </p>
       {info && <p className="px-1 text-[11px] text-warn">{info}</p>}
     </div>

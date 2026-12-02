@@ -22,6 +22,8 @@ export const connectionsQuery = z.object({
   detour: z.coerce.number().min(1).max(2).default(1.25),
   at: z.coerce.number().int().positive().optional(),
   style: z.enum(TRAVEL_STYLES).default("balanced"),
+  /** bezbariérově: pomalejší přestupy s rezervou */
+  acc: z.coerce.number().int().min(0).max(1).default(0),
   /** poloha uživatele – zkusí se i okolní zastávky (start z více zastávek) */
   fromLat: lat.optional(),
   fromLon: lon.optional(),
@@ -65,11 +67,17 @@ function runArriveBy(index: NetworkIndex, q: ConnectionsQuery, arriveBy: number,
   };
 }
 
+/** Bezbariérově (kočárek, vozík, hůl): docházka mezi nástupišti o polovinu delší, +2 min rezerva, aspoň 4 min. */
+export function accessibleParams<T extends { transferMin: number; transferPenaltyMin: number; transferWalkFactor: number; transferBufferMin: number }>(p: T, on: boolean): T {
+  if (!on) return p;
+  return { ...p, transferMin: Math.max(4, p.transferMin), transferPenaltyMin: Math.max(5, p.transferPenaltyMin), transferWalkFactor: Math.max(1, p.transferWalkFactor) * 1.5, transferBufferMin: p.transferBufferMin + 2 };
+}
+
 /** Spoje ze zastávky do cíle podle jízdního řádu (null = zastávka neexistuje). */
 export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: number): ConnectionsResponse | null {
   if (q.arriveBy) return runArriveBy(index, q, q.arriveBy, q.at ?? nowMs);
   const { from, toLat, toLon, limit, speed, detour, style, toStops, fromLat, fromLon, originWalk } = q;
-  const styleParams = TRAVEL_STYLE_PARAMS[style];
+  const styleParams = accessibleParams(TRAVEL_STYLE_PARAMS[style], q.acc === 1);
   const stopIdx = index.byId.get(from);
   const fromStop = stopIdx === undefined ? null : index.data.stops[stopIdx];
   if (!fromStop) return null;

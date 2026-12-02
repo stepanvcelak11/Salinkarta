@@ -1,5 +1,8 @@
 "use client";
 
+import { useMapPrefs } from "./MapPrefs";
+import { useEffect } from "react";
+import { observeLeg } from "@/lib/delays";
 import { ChevronRight, Footprints, Pencil, Sparkles } from "lucide-react";
 import { useApi } from "@/hooks/useApi";
 import { catchable, catchVerdict, legDelay } from "@/lib/catch";
@@ -35,10 +38,15 @@ interface TileProps {
 
 /** Náhled nejbližšího spoje přímo na dlaždici. */
 function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour, style }: Omit<TileProps, "promoted" | "onPick">) {
+  const { accessible, learnDelays } = useMapPrefs();
   const url = stop
-    ? `/api/connections?${new URLSearchParams({ from: stop.id, toLat: String(d.lat), toLon: String(d.lon), limit: "3", speed: String(walkSpeedKmh), detour: String(detour), style, ...(d.stops?.length ? { toStops: d.stops.map((s) => s.id).join(",") } : {}) })}`
+    ? `/api/connections?${new URLSearchParams({ from: stop.id, toLat: String(d.lat), toLon: String(d.lon), limit: "3", speed: String(walkSpeedKmh), detour: String(detour), style, ...(accessible ? { acc: "1" } : {}), ...(d.stops?.length ? { toStops: d.stops.map((s) => s.id).join(",") } : {}) })}`
     : null;
   const { data, loading } = useApi<ConnectionsResponse>(url, 60_000);
+  // spoje na úvodní obrazovce se obnovují každou minutu – ideální vzorek pro učení zpoždění
+  useEffect(() => {
+    if (learnDelays && data) data.connections.forEach((c) => c.legs.forEach((l) => observeLeg(l, Date.now())));
+  }, [learnDelays, data]);
   if (!stop) return <span className="text-xs text-muted">—</span>;
   if (!data) return <span className={`block h-5 w-24 rounded-md bg-card-2 ${loading ? "animate-pulse" : ""}`} />;
   if (data.walkOnlyMin !== null && data.connections.length === 0) {

@@ -45,6 +45,35 @@
   color-scheme: dark;
 }
 
+/* vysoký kontrast z Nastavení: tmavší vedlejší text, výraznější okraje a fokus */
+:root[data-contrast="high"] {
+  --muted: 62 68 82;
+  --line: 150 156 170;
+  --card-2: 228 231 238;
+}
+:root[data-contrast="high"][data-theme="dark"] {
+  --muted: 205 210 220;
+  --line: 120 128 145;
+  --card-2: 44 48 60;
+  --bg: 0 0 0;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-contrast="high"]:not([data-theme="light"]) {
+    --muted: 205 210 220;
+    --line: 120 128 145;
+    --card-2: 44 48 60;
+    --bg: 0 0 0;
+  }
+}
+:root[data-contrast="high"] .card {
+  border-width: 1.5px;
+  border-color: rgb(var(--line));
+}
+:root[data-contrast="high"] :focus-visible {
+  outline: 3px solid rgb(var(--accent)) !important;
+  outline-offset: 2px;
+}
+
 /* „bez animací“ z Nastavení */
 :root[data-motion="reduce"] *,
 :root[data-motion="reduce"] *::before,

@@ -22,6 +22,7 @@ import { decodeBackup } from "@/lib/backup";
 import { useTrip } from "@/hooks/useTrip";
 import { prefetchOffline, prefetchTiles } from "@/lib/offline/timetable";
 import { rememberedWalk } from "@/lib/walkMemory";
+import { setStopNames } from "@/lib/stopNames";
 import type { DisruptionsResponse, StopsResponse, Weather } from "@/lib/types";
 import { BottomBar, type ToolSheet } from "./BottomBar";
 import { MapPrefsContext } from "./MapPrefs";
@@ -48,6 +49,7 @@ import { SettingsSheet } from "./sheets/SettingsSheet";
 import { TicketSheet } from "./sheets/TicketSheet";
 import { StatsSheet } from "./sheets/StatsSheet";
 import { HomeStatsCard } from "./HomeStatsCard";
+import { Onboarding } from "./Onboarding";
 import { TripBanner, TripSheet } from "./sheets/TripSheet";
 
 type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "brno3d" | "departures" | "import" | "trip" | null;
@@ -58,8 +60,8 @@ export function BrnoGoApp() {
   const [incoming, setIncoming] = useState<Amenity[] | null>(null);
   const now = useNow(15_000);
   const mapPrefs = useMemo(
-    () => ({ liveVehicles: settings.liveVehicles, reachMap: settings.reachMap, walkSpeedKmh: settings.walkSpeedKmh, detour: settings.detour }),
-    [settings.liveVehicles, settings.reachMap, settings.walkSpeedKmh, settings.detour],
+    () => ({ liveVehicles: settings.liveVehicles, reachMap: settings.reachMap, walkSpeedKmh: settings.walkSpeedKmh, detour: settings.detour, accessible: settings.accessible, learnDelays: settings.learnDelays }),
+    [settings.liveVehicles, settings.reachMap, settings.walkSpeedKmh, settings.detour, settings.accessible, settings.learnDelays],
   );
   const location = useLocation(settings.locationMode, settings.simulatedPlaceId);
   // vzhled z nastavení (motiv, barva, písmo)
@@ -77,6 +79,7 @@ export function BrnoGoApp() {
   const [settingsFocus, setSettingsFocus] = useState<string | null>(null);
 
   const stops = useMemo(() => stopsApi.data?.stops ?? [], [stopsApi.data]);
+  useEffect(() => setStopNames(stops), [stops]);
   const lineModes = stopsApi.data?.lineModes ?? {};
   const manualStopId = sessionStopId ?? settings.manualStopId;
   const manualStop = manualStopId ? (stops.find((s) => s.id === manualStopId) ?? null) : null;
@@ -175,12 +178,12 @@ export function BrnoGoApp() {
   // GPS zamítnuta a není ručně vybraná zastávka → okamžitě nabídnout výběr
   const prompted = useRef(false);
   useEffect(() => {
-    if (prompted.current || !loaded || stops.length === 0) return;
+    if (prompted.current || !loaded || stops.length === 0 || !settings.onboarded) return;
     if ((location.status === "denied" || location.status === "unavailable") && !manualStop) {
       prompted.current = true;
       setSheet("location");
     }
-  }, [loaded, location.status, manualStop, stops.length]);
+  }, [loaded, location.status, manualStop, stops.length, settings.onboarded]);
 
   const ranked: RankedStop[] = useMemo(() => {
     if (!position || stops.length === 0) return [];
@@ -283,6 +286,7 @@ export function BrnoGoApp() {
   return (
     <MapPrefsContext.Provider value={mapPrefs}>
     {splash}
+    {!settings.onboarded && <Onboarding settings={settings} stops={stops} position={location.position} onDone={save} />}
     <div className="mx-auto min-h-dvh max-w-xl pb-32">
       <ServiceWorkerRegister />
       <header className="sticky top-0 z-30 border-b border-line/50 bg-bg pt-safe">
@@ -469,7 +473,7 @@ export function BrnoGoApp() {
         style={settings.travelStyle}
         onSwitch={(c) => tripApi.trip && tripApi.start(c, tripApi.trip.target, 0)}
       />
-      <StatsSheet open={sheet === "stats"} onClose={closeSheet} />
+      <StatsSheet open={sheet === "stats"} onClose={closeSheet} lineModes={lineModes} />
       <NightSheet open={sheet === "night"} onClose={closeSheet} home={home} position={position} stopId={selected?.stop.id ?? null} now={now} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} />
       <ParkingSheet open={sheet === "parking"} onClose={closeSheet} position={position} now={now} />
       <RescueSheet open={sheet === "rescue"} onClose={closeSheet} position={position} stops={stops} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} mine={mine} />

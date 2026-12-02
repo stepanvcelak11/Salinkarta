@@ -2,6 +2,7 @@
 
 import { Footprints, RefreshCw, WifiOff } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useMapPrefs } from "../MapPrefs";
 import { useApi } from "@/hooks/useApi";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { formatClock } from "@/lib/time";
@@ -52,6 +53,7 @@ function shelterAt(points: SheltersResponse["points"] | undefined, p: LatLon | n
 export function ConnectionsSheet({ open, onClose, destination, stop, user, walkMin, now, walkSpeedKmh, detour, onLines, style, onStyleChange, exitBufferMin, weather, weatherAware = true, onRide }: Props) {
   const bad = weatherAware ? badWeather(weather) : null;
   const shelters = useApi<SheltersResponse>(open && bad ? "/api/shelters" : null);
+  const { accessible } = useMapPrefs();
   const [targetStop, setTargetStop] = useState<string>("all");
   useEffect(() => setTargetStop("all"), [destination?.id]);
   const destStops = destination?.stops ?? [];
@@ -67,12 +69,13 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           speed: String(walkSpeedKmh),
           detour: String(detour),
           style,
+          ...(accessible ? { acc: "1" } : {}),
           ...(toStops.length ? { toStops: toStops.join(",") } : {}),
           // poloha zaokrouhlená na ~10 m, ať se URL (a cache) nemění při každém pohybu GPS
           ...(user ? { fromLat: user.lat.toFixed(4), fromLon: user.lon.toFixed(4) } : {}),
         })}`
       : null;
-  const { data, error, loading, offline, reload } = useApi<ConnectionsResponse>(url, 20_000, `${stop?.id}|${destination?.id}|${targetStop}|${style}`);
+  const { data, error, loading, offline, reload } = useApi<ConnectionsResponse>(url, 20_000, `${stop?.id}|${destination?.id}|${targetStop}|${style}|${accessible}`);
 
   useEffect(() => {
     const lines = data?.connections.flatMap((c) => c.legs.map((l) => l.line)) ?? [];

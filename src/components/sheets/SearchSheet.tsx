@@ -5,6 +5,7 @@ import { fetchApi } from "@/lib/apiFetch";
 import { formatClock } from "@/lib/time";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useMapPrefs } from "../MapPrefs";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { nearestStops, rankStops, type ModeWeights } from "@/lib/scoring";
 import { TRAVEL_STYLE_PARAMS, type TravelStyle } from "@/lib/travelStyle";
@@ -49,6 +50,7 @@ function toLocalInput(ms: number): string {
 
 /** Klasické vyhledávání spojení odkudkoliv kamkoliv, teď nebo do budoucna. */
 export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange, startOnMap = false, onRide }: Props) {
+  const { accessible } = useMapPrefs();
   const [from, setFrom] = useState<PickedPlace | null>(null);
   const [to, setTo] = useState<PickedPlace | null>(null);
   const [when, setWhen] = useState<When>("now");
@@ -131,6 +133,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
         detour: String(detour),
         style,
       });
+      if (accessible) params.set("acc", "1");
       if (when === "arrive" && !append) {
         // „být tam do“: server hledá nejpozdější spoje, které dorazí včas
         params.set("arriveBy", String(Math.round(fromMs)));

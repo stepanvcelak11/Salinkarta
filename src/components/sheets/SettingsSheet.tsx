@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowDown, ArrowUp, BellRing, House, ChevronDown, Gauge, LayoutGrid, Map as MapIcon, MapPin, Minus, Navigation, Palette, Plus, RotateCcw, Check, Smartphone, Star, Ticket, Trash2, X } from "lucide-react";
+import { clearDelays, delayStats } from "@/lib/delays";
+import { ArrowDown, Sparkles, ArrowUp, BellRing, House, ChevronDown, Gauge, LayoutGrid, Map as MapIcon, MapPin, Minus, Navigation, Palette, Plus, RotateCcw, Check, Smartphone, Star, Ticket, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApi } from "@/hooks/useApi";
 import { PRESET_TARGETS, SIMULATED_PLACES } from "@/lib/places";
@@ -99,6 +100,28 @@ function Section({ id, open, onToggle, Icon, title, summary, children }: { id: S
 }
 
 /** Nastavení: oblíbené cíle, koeficienty dopravy, chůze a výchozí poloha (uloženo v localStorage). */
+function DelayMemory() {
+  const [st, setSt] = useState(() => (typeof window === "undefined" ? null : delayStats()));
+  if (!st || !st.samples) return null;
+  return (
+    <div className="flex items-center gap-2 rounded-xl bg-card-2 p-2.5 text-xs text-muted">
+      <span className="flex-1">
+        Naučeno: {st.connections} {st.connections === 1 ? "spoj" : st.connections < 5 ? "spoje" : "spojů"}, {st.samples} měření
+      </span>
+      <button
+        type="button"
+        className="btn-soft min-h-8 px-2.5 text-xs"
+        onClick={() => {
+          clearDelays();
+          setSt(delayStats());
+        }}
+      >
+        <Trash2 className="h-3.5 w-3.5" /> Zapomenout
+      </button>
+    </div>
+  );
+}
+
 export function SettingsSheet({ open, onClose, settings, onSave, stops, position, focusSection, places, onImport }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
@@ -338,7 +361,31 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           title="Úvodní obrazovka"
           summary={`${draft.home.blocks.length} bloků · ${draft.home.density === "compact" ? "kompaktní cíle" : "velké dlaždice"}${draft.smartOrder ? " · učí se" : ""}`}
         >
+          <div>
+            <span className="label">Rozložení</span>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-card-2 p-1" role="radiogroup" aria-label="Rozložení úvodní obrazovky">
+              {(
+                [
+                  ["classic", "Karty"],
+                  ["map", "Mapa (zkušební)"],
+                ] as const
+              ).map(([v, l]) => (
+                <button key={v} type="button" role="radio" aria-checked={draft.layout === v} onClick={() => setDraft((d) => ({ ...d, layout: v }))} className={`btn min-h-10 px-1 text-xs ${draft.layout === v ? "bg-card shadow-card" : "text-muted"}`}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-[11px] text-muted">
+              {draft.layout === "map" ? "Za vším je živá mapa okolí s vozy, karty se vysouvají zespodu. Na tabletu a počítači jsou karty vlevo a mapa vpravo." : "Klasické karty pod sebou. Na tabletu a počítači ve dvou sloupcích."}
+            </p>
+          </div>
           <HomeLayoutEditor value={draft.home} onChange={(home) => setDraft((d) => ({ ...d, home }))} />
+          <button type="button" className="btn-soft min-h-9 w-full text-xs" onClick={() => {
+              onSave({ ...draft, onboarded: false });
+              onClose();
+            }}>
+            <Sparkles className="h-3.5 w-3.5" /> Spustit úvodního průvodce znovu
+          </button>
           <Switch
             checked={draft.smartOrder}
             onChange={(v) => setDraft((d) => ({ ...d, smartOrder: v }))}
@@ -478,6 +525,19 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
             title="Zohlednit počasí"
             hint="Když prší, sněží nebo mrzne, dám nahoru spoj s nejkratší chůzí a ukážu, která nástupiště mají budku."
           />
+          <Switch
+            checked={draft.accessible}
+            onChange={(v) => setDraft((d) => ({ ...d, accessible: v }))}
+            title="Bezbariérově (kočárek, vozík, hůl)"
+            hint="Na přestupy počítám o polovinu delší docházku a +2 min rezervu, varuju před vozy s vysokou podlahou a v kartě vozu ukážu, kde je nízkopodlažní část."
+          />
+          <Switch
+            checked={draft.learnDelays}
+            onChange={(v) => setDraft((d) => ({ ...d, learnDelays: v }))}
+            title="Učit se zpoždění mých spojů"
+            hint="Pamatuju si, s jakým zpožděním tvoje spoje opravdu jezdí (jen v telefonu), a u spoje ukážu „obvykle +3 min“. Stačí pár dní běžného ježdění."
+          />
+          <DelayMemory />
         </Section>
 
         <Section

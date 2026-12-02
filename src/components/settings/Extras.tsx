@@ -139,13 +139,22 @@ export function AppearanceEditor({ value, onChange }: { value: Settings["appeara
       </div>
       <label className="block">
         <span className="label">Velikost písma · {Math.round(value.textScale * 100)} %</span>
-        <input type="range" min={0.85} max={1.4} step={0.05} value={value.textScale} onChange={(e) => onChange({ ...value, textScale: Number(e.target.value) })} className="w-full accent-[rgb(var(--accent))]" />
+        <input type="range" min={0.85} max={1.6} step={0.05} value={value.textScale} onChange={(e) => onChange({ ...value, textScale: Number(e.target.value) })} className="w-full accent-[rgb(var(--accent))]" />
         <span className="flex justify-between text-[11px] text-muted">
           <span>menší</span>
           <span>výchozí</span>
           <span>velké (lepší čitelnost)</span>
         </span>
       </label>
+      <button type="button" role="switch" aria-checked={value.contrast === "high"} onClick={() => onChange({ ...value, contrast: value.contrast === "high" ? "normal" : "high" })} className="flex w-full items-center gap-3 rounded-xl bg-card-2 p-3 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">Vysoký kontrast</span>
+          <span className="mt-0.5 block text-xs text-muted">Tmavší popisky, výrazné okraje a zvýraznění vybraného tlačítka – líp čitelné na slunci.</span>
+        </span>
+        <span className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${value.contrast === "high" ? "bg-ok" : "bg-line"}`} aria-hidden>
+          <span className={`h-5 w-5 rounded-full bg-white shadow transition ${value.contrast === "high" ? "translate-x-5" : ""}`} />
+        </span>
+      </button>
       <button type="button" role="switch" aria-checked={value.reduceMotion} onClick={() => onChange({ ...value, reduceMotion: !value.reduceMotion })} className="flex w-full items-center gap-3 rounded-xl bg-card-2 p-3 text-left">
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">Bez animací</span>
