@@ -61,16 +61,17 @@ export function ShareView({ places }: { places: Amenity[] }) {
 }
 
 /** Čtečka QR kódu přes fotoaparát (jsQR) + možnost vložit odkaz ze schránky. */
-export function ScanView({ onPlaces }: { onPlaces: (places: Amenity[]) => void }) {
+export function ScanView({ onPlaces, accept, title = "Namiř na QR kód kamaráda" }: { onPlaces?: (places: Amenity[]) => void; /** vlastní zpracování přečteného textu (true = hotovo) */ accept?: (raw: string) => boolean; title?: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
 
   const handle = (raw: string): boolean => {
+    if (accept) return accept(raw);
     const code = extractCode(raw);
     const places = code ? decodePlaces(code) : null;
     if (places && places.length) {
-      onPlaces(places);
+      onPlaces?.(places);
       return true;
     }
     return false;
@@ -121,7 +122,7 @@ export function ScanView({ onPlaces }: { onPlaces: (places: Amenity[]) => void }
     try {
       const t = await navigator.clipboard.readText();
       setText(t);
-      if (!handle(t)) setError("Ve schránce není platný odkaz s místy.");
+      if (!handle(t)) setError("Ve schránce není platný odkaz.");
     } catch {
       setError("Ke schránce nemám přístup – vlož odkaz ručně.");
     }
@@ -130,7 +131,7 @@ export function ScanView({ onPlaces }: { onPlaces: (places: Amenity[]) => void }
   return (
     <div className="card space-y-3 p-4">
       <p className="flex items-center gap-2 text-sm font-bold">
-        <Camera className="h-4 w-4 text-accent" /> Namiř na QR kód kamaráda
+        <Camera className="h-4 w-4 text-accent" /> {title}
       </p>
       <div className="relative overflow-hidden rounded-2xl bg-black">
         <video ref={videoRef} className="aspect-square w-full object-cover" playsInline muted />

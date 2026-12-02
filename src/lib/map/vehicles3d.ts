@@ -32,6 +32,10 @@ const OX = mercX(ANCHOR.lon), OY = mercY(ANCHOR.lat);
 /** metr v jednotkách Mercatoru u kotvy */
 const U = 1 / (C * Math.cos((ANCHOR.lat * Math.PI) / 180));
 const toLocal = (lat: number, lon: number): [number, number] => [(mercX(lon) - OX) / U, (OY - mercY(lat)) / U];
+const fromLocal = (x: number, y: number): [lon: number, lat: number] => {
+  const my = OY - y * U;
+  return [(x * U + OX) * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180) / Math.PI];
+};
 
 // ---- vzhled vozů -------------------------------------------------------------------------
 const COL = {
@@ -389,6 +393,72 @@ function placeSections(f: MotionFrame, s: Spec): Placed[] {
   return out;
 }
 
+/** Umístění vozu posunutého o `back` metrů dozadu po jeho trase (bez trasy podle směru jízdy). */
+function placeBack(f: MotionFrame, s: Spec, back: number): Placed[] {
+  if (back <= 0) return placeSections(f, s);
+  if (f.track) return placeSections({ ...f, s: f.s - back }, s);
+  const br = (f.bearing * Math.PI) / 180;
+  const dLat = (-Math.cos(br) * back) / 111_320;
+  const dLon = (-Math.sin(br) * back) / (111_320 * Math.cos((f.lat * Math.PI) / 180));
+  return placeSections({ ...f, lat: f.lat + dLat, lon: f.lon + dLon }, s);
+}
+
+/** Čelo vozu (přední konec prvního článku). */
+function frontOf(placed: Placed[], s: Spec): [number, number] {
+  const p = placed[0];
+  return [p.x + (Math.cos(p.rot) * s.sections[0]) / 2, p.y + (Math.sin(p.rot) * s.sections[0]) / 2];
+}
+
+/** Leží bod v karoserii vozu (s mezerou `gap` m za ním / před ním)? */
+function insideBody(pt: [number, number], placed: Placed[], s: Spec, gap: number): boolean {
+  for (let i = 0; i < placed.length; i++) {
+    const p = placed[i];
+    const dx = pt[0] - p.x, dy = pt[1] - p.y;
+    const c = Math.cos(p.rot), sn = Math.sin(p.rot);
+    const along = dx * c + dy * sn;
+    const lat = -dx * sn + dy * c;
+    if (Math.abs(along) <= s.sections[i] / 2 + gap && Math.abs(lat) <= s.width / 2 + 0.5) return true;
+  }
+  return false;
+}
+
+/**
+ * Fronta: GPS dá několika vozům na zastávce stejné místo – v 3D by do sebe „najely“. Vůz, jehož
+ * čelo je v karoserii jiného vozu jedoucího stejným směrem, se odsune dozadu po své trase.
+ */
+function resolveQueue(list: VehObj[]) {
+  const GAP = 1.2;
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    for (const a of list) {
+      for (const b of list) {
+        if (a === b || !a.placed.length || !b.placed.length) continue;
+        const fb = frontOf(b.placed, b.spec);
+        const pa = a.placed[0];
+        if (Math.hypot(fb[0] - pa.x, fb[1] - pa.y) > 70) continue;
+        // jen stejný směr (protijedoucí vozy jsou na vedlejší koleji / pruhu)
+        if (Math.cos(b.placed[0].rot - pa.rot) < 0.3) continue;
+        if (!insideBody(fb, a.placed, a.spec, GAP)) continue;
+        // kdo je vpředu: když jsou obě čela v sobě, odsune se ten s čelem víc vzadu
+        const fa = frontOf(a.placed, a.spec);
+        if (insideBody(fa, b.placed, b.spec, GAP)) {
+          const c = Math.cos(pa.rot), sn = Math.sin(pa.rot);
+          if ((fb[0] - fa[0]) * c + (fb[1] - fa[1]) * sn > 0) continue; // b je vpředu → odsune se a (v jiném kroku)
+        }
+        // odsouvej b po metru, dokud nevyjede z karoserie a
+        let k = 0;
+        while (k++ < 60) {
+          b.back += 1;
+          b.placed = placeBack(b.frame!, b.spec, b.back);
+          if (!insideBody(frontOf(b.placed, b.spec), a.placed, a.spec, GAP)) break;
+        }
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+}
+
 // ---- vrstva -----------------------------------------------------------------------------
 interface VehObj {
   spec: Spec;
@@ -401,12 +471,17 @@ interface VehObj {
   doorsOpen: boolean;
   placed: Placed[];
   seenAt: number;
+  /** o kolik metrů je vůz odsunutý dozadu, aby nenajel do vozu před sebou (fronta na zastávce) */
+  back: number;
+  frame?: MotionFrame;
 }
 
 export interface Vehicles3D {
   layer: CustomLayerInterface;
   setFrames(frames: MotionFrame[], highlightId: number): void;
   setVariant(v: MapVariant): void;
+  /** o kolik m je vůz ve frontě odsunutý dozadu (pro posun popisku linky) */
+  backOf(id: number): number;
   /** 3D se nepodařilo spustit (zůstávají ikony) */
   failed(): boolean;
   dispose(): void;
@@ -530,7 +605,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     rear.position.set(0, -spec.sections[L] / 2 + rearIn - 0.04, zs);
     sections[L].add(rear);
     scene.add(group);
-    return { spec, group, sections, signs: [front, side, rear], lastS: f.s, lastTrack: f.track, speed: 5, doorsOpen: false, placed: [], seenAt: 0 };
+    return { spec, group, sections, signs: [front, side, rear], lastS: f.s, lastTrack: f.track, speed: 5, doorsOpen: false, placed: [], seenAt: 0, back: 0 };
   }
 
   function doorPoints(o: VehObj): [number, number][] {
@@ -543,12 +618,18 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     });
   }
 
+  /** výška terénu (m n. m.) – jen když má mapa zapnutý terén (3D Brno), jinak 0 */
+  let terrainOn = false;
+  const elev = (x: number, y: number) => (terrainOn ? (map.queryTerrainElevation(fromLocal(x, y)) ?? 0) : 0);
+
   function simulate(dt: number, now: number) {
+    terrainOn = !!map.getTerrain();
     const center = map.getCenter();
     const [cx, cy] = toLocal(center.lat, center.lng);
     ox = Math.round(cx / 50) * 50;
     oy = Math.round(cy / 50) * 50;
     const live = new Set<number>();
+    const batch: VehObj[] = [];
     for (const f of frames) {
       // bez trasy (ještě se stahuje) zůstane ikona – hrubá GPS poloha a směr by vůz postavily vedle koleje
       if (!f.track && !f.snapped) continue;
@@ -570,13 +651,22 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       }
       o.lastTrack = f.track;
       o.lastS = f.s;
-      o.placed = placeSections(f, o.spec);
+      // odsun za vůz před ním pomalu povoluje (vůz vpředu odjel → popojede)
+      o.back = Math.max(0, o.back - dt * 2.5);
+      o.frame = f;
+      o.placed = placeBack(f, o.spec, o.back);
+      batch.push(o);
+    }
+    resolveQueue(batch);
+    for (const o of batch) {
+      const f = o.frame!;
       o.placed.forEach((p, i) => {
-        const m = o!.sections[i];
-        m.position.set(p.x - ox, p.y - oy, 0);
+        const m = o.sections[i];
+        m.position.set(p.x - ox, p.y - oy, elev(p.x, p.y));
         m.rotation.set(0, 0, p.rot - Math.PI / 2);
       });
-      stopLogic(f, o, now, dt);
+      // vůz ve frontě za jiným: dveře a cestující podle místa, kde opravdu stojí
+      stopLogic(o.back > 0 && f.track ? { ...f, s: f.s - o.back } : f, o, now, dt);
       const mats = o.doorsOpen ? openMats : closedMats;
       for (const m of o.sections) if (m.material !== mats) m.material = mats;
     }
@@ -591,7 +681,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     marker.visible = !!h && h.placed.length > 0;
     if (h && h.placed.length) {
       const p = h.placed[0];
-      marker.position.set(p.x - ox, p.y - oy, h.spec.height + 4.2 + Math.sin(now / 300) * 0.5);
+      marker.position.set(p.x - ox, p.y - oy, elev(p.x, p.y) + h.spec.height + 4.2 + Math.sin(now / 300) * 0.5);
     }
     stepPeople(dt, now, live);
   }
@@ -706,13 +796,14 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       visit.people = visit.people.filter((p) => !(p.fading && p.alpha <= 0));
       if (visit.phase === "gone" && !visit.people.length) visits.delete(key);
       else if (now - visit.seenAt > 120_000) visits.delete(key);
+      const vz = visit.people.length ? elev(visit.people[0].x, visit.people[0].y) : 0;
       for (const p of visit.people) {
         if (n >= MAX_PEOPLE) break;
         const walking = p.path.length > 0 && p.delay <= 0;
         const bob = walking ? Math.abs(Math.sin(p.phase)) * 0.06 : 0;
         // nastupující se při vstupu do dveří zmenšuje (zmizí uvnitř), ostatní jen mizí
         const sc = 1.15 * Math.max(0.05, Math.min(1, p.alpha));
-        tmp.position.set(p.x - ox, p.y - oy, bob);
+        tmp.position.set(p.x - ox, p.y - oy, vz + bob);
         tmp.rotation.set(0, 0, p.heading - Math.PI / 2 + (walking ? Math.sin(p.phase) * 0.06 : 0));
         tmp.scale.set(sc, sc, sc);
         tmp.updateMatrix();
@@ -766,6 +857,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       hl = highlightId;
     },
     setVariant: applyVariant,
+    backOf: (id) => vehicles.get(id)?.back ?? 0,
     failed: () => failed,
     dispose() {
       for (const g of geoCache.values()) g.dispose();

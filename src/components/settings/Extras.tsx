@@ -1,0 +1,255 @@
+"use client";
+
+import { BellRing, Check, Copy, Plus, QrCode, ScanLine, Share2, Smartphone, X } from "lucide-react";
+import QRCode from "qrcode";
+import { useEffect, useState } from "react";
+import { backupUrl, decodeBackup, encodeBackup, extractBackup } from "@/lib/backup";
+import { askNotify, notifyPermission, type NotifyPermission } from "@/lib/notify";
+import { ACCENT_RGB, ACCENTS, type Destination, type Settings } from "@/lib/settings";
+import type { Amenity } from "@/lib/types";
+import { ScanView } from "../PlacesShare";
+
+const DAYS = ["Ne", "Po", "Út", "St", "Čt", "Pá", "So"];
+const ORDER = [1, 2, 3, 4, 5, 6, 0];
+const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const parseHm = (v: string) => {
+  const [h, m] = v.split(":").map(Number);
+  return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : 0;
+};
+
+/** Kdy má být cíl na úvodní obrazovce první (např. Po–Pá 7:00–9:00). */
+export function WhenRules({ rules, onChange }: { rules: Destination["when"]; onChange: (r: Destination["when"]) => void }) {
+  const set = (i: number, patch: Partial<Destination["when"][number]>) => onChange(rules.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  return (
+    <div>
+      <span className="label">Ukázat první (nepovinné)</span>
+      <div className="space-y-2">
+        {rules.map((r, i) => (
+          <div key={i} className="space-y-2 rounded-xl bg-card p-2">
+            <div className="flex gap-1">
+              {ORDER.map((d) => {
+                const on = r.days.includes(d);
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => set(i, { days: on ? r.days.filter((x) => x !== d) : [...r.days, d] })}
+                    className={`h-8 flex-1 rounded-lg text-[11px] font-bold ${on ? "bg-accent text-white" : "bg-card-2 text-muted"}`}
+                  >
+                    {DAYS[d]}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-2 text-sm">
+              <input type="time" className="input py-1.5" value={hhmm(r.from)} onChange={(e) => set(i, { from: parseHm(e.target.value) })} aria-label="Od" />
+              <span className="text-muted">–</span>
+              <input type="time" className="input py-1.5" value={hhmm(r.to)} onChange={(e) => set(i, { to: parseHm(e.target.value) })} aria-label="Do" />
+              <button type="button" className="btn-soft h-9 min-h-9 w-9 shrink-0 p-0" onClick={() => onChange(rules.filter((_, k) => k !== i))} aria-label="Smazat pravidlo">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        ))}
+        {rules.length < 4 && (
+          <button type="button" className="btn-soft min-h-9 w-full text-xs" onClick={() => onChange([...rules, { days: [1, 2, 3, 4, 5], from: 7 * 60, to: 9 * 60 }])}>
+            <Plus className="h-4 w-4" /> Přidat čas (např. všední dny 7:00–9:00)
+          </button>
+        )}
+      </div>
+      <p className="mt-1 text-[11px] text-muted">V tu dobu bude cíl na úvodní obrazovce první a označený „teď“. Bez pravidla se to BrnoGo učí samo podle toho, kam kdy jezdíš.</p>
+    </div>
+  );
+}
+
+/** Odkaz „rovnou spoje do cíle“ – ikona na ploše telefonu. */
+export function ShortcutButton({ d }: { d: Destination }) {
+  const [done, setDone] = useState(false);
+  const [help, setHelp] = useState(false);
+  const url = typeof window === "undefined" ? "" : `${window.location.origin}/?${new URLSearchParams({ jet: d.id, n: d.label, lat: d.lat.toFixed(5), lon: d.lon.toFixed(5), m: d.placeName })}`;
+  const ios = typeof navigator !== "undefined" && /iPhone|iPad/.test(navigator.userAgent);
+  const share = async () => {
+    setHelp(true);
+    try {
+      if (navigator.share) await navigator.share({ title: `BrnoGo – ${d.label}`, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        setDone(true);
+        window.setTimeout(() => setDone(false), 2000);
+      }
+    } catch {
+      /* zrušeno */
+    }
+  };
+  return (
+    <div>
+      <button type="button" className="btn-soft min-h-9 w-full text-xs" onClick={share}>
+        {done ? <Check className="h-4 w-4 text-ok" /> : <Smartphone className="h-4 w-4" />} Ikona „{d.label}“ na plochu telefonu
+      </button>
+      {help && (
+        <p className="mt-1 rounded-lg bg-card p-2 text-[11px] leading-snug text-muted">
+          {ios
+            ? "Odkaz otevři v Safari a dej Sdílet → Přidat na plochu. Klepnutím na ikonu se hned ukážou spoje do cíle (odkaz si cíl pamatuje sám)."
+            : "Odkaz otevři v Chrome a dej ⋮ → Přidat na plochu. Na Androidu jsou navíc „Domů“ a „Do práce“ i po podržení ikony BrnoGo."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Vzhled: motiv, barva, velikost písma, animace. */
+export function AppearanceEditor({ value, onChange }: { value: Settings["appearance"]; onChange: (a: Settings["appearance"]) => void }) {
+  return (
+    <>
+      <div>
+        <span className="label">Motiv</span>
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-card-2 p-1">
+          {(
+            [
+              ["system", "Podle telefonu"],
+              ["light", "Světlý"],
+              ["dark", "Tmavý"],
+            ] as const
+          ).map(([t, l]) => (
+            <button key={t} type="button" onClick={() => onChange({ ...value, theme: t })} className={`btn min-h-10 px-1 text-xs ${value.theme === t ? "bg-card shadow-card" : "text-muted"}`}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <span className="label">Barva zvýraznění</span>
+        <div className="flex flex-wrap gap-2">
+          {ACCENTS.map((a) => (
+            <button
+              key={a}
+              type="button"
+              onClick={() => onChange({ ...value, accent: a })}
+              aria-label={ACCENT_RGB[a][2]}
+              aria-pressed={value.accent === a}
+              className={`flex h-10 w-10 items-center justify-center rounded-full ring-offset-2 ring-offset-card transition ${value.accent === a ? "ring-2 ring-ink" : ""}`}
+              style={{ background: `rgb(${ACCENT_RGB[a][0]})` }}
+            >
+              {value.accent === a && <Check className="h-5 w-5 text-white" />}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="block">
+        <span className="label">Velikost písma · {Math.round(value.textScale * 100)} %</span>
+        <input type="range" min={0.85} max={1.4} step={0.05} value={value.textScale} onChange={(e) => onChange({ ...value, textScale: Number(e.target.value) })} className="w-full accent-[rgb(var(--accent))]" />
+        <span className="flex justify-between text-[11px] text-muted">
+          <span>menší</span>
+          <span>výchozí</span>
+          <span>velké (lepší čitelnost)</span>
+        </span>
+      </label>
+      <button type="button" role="switch" aria-checked={value.reduceMotion} onClick={() => onChange({ ...value, reduceMotion: !value.reduceMotion })} className="flex w-full items-center gap-3 rounded-xl bg-card-2 p-3 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">Bez animací</span>
+          <span className="mt-0.5 block text-xs text-muted">Žádné pohyblivé efekty (úvodní šalina, sníh…), šetří baterii.</span>
+        </span>
+        <span className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${value.reduceMotion ? "bg-ok" : "bg-line"}`} aria-hidden>
+          <span className={`h-5 w-5 rounded-full bg-white shadow transition ${value.reduceMotion ? "translate-x-5" : ""}`} />
+        </span>
+      </button>
+    </>
+  );
+}
+
+/** Tlačítko pro povolení notifikací (upozornění na cestě). */
+export function NotifyButton() {
+  const [perm, setPerm] = useState<NotifyPermission>("default");
+  useEffect(() => setPerm(notifyPermission()), []);
+  if (perm === "granted") return <p className="flex items-center gap-1.5 text-xs font-semibold text-ok"><Check className="h-4 w-4" /> Notifikace jsou povolené</p>;
+  if (perm === "unsupported")
+    return <p className="text-[11px] text-muted">Tenhle prohlížeč notifikace neumí{/iPhone|iPad/.test(typeof navigator === "undefined" ? "" : navigator.userAgent) ? " – na iPhonu fungují jen v aplikaci přidané na plochu (iOS 16.4+)" : ""}. Upozorním vibrací a zvukem.</p>;
+  return (
+    <button type="button" className="btn-soft min-h-10 w-full text-sm" onClick={() => askNotify().then(setPerm)} disabled={perm === "denied"}>
+      <BellRing className="h-4 w-4" /> {perm === "denied" ? "Notifikace jsou zakázané v nastavení telefonu" : "Povolit notifikace"}
+    </button>
+  );
+}
+
+/** Přenos nastavení do jiného telefonu (QR kód / odkaz) a načtení z jiného telefonu. */
+export function BackupPanel({ settings, places, onImport }: { settings: Settings; places: Amenity[]; onImport: (s: Settings, p: Amenity[]) => void }) {
+  const [mode, setMode] = useState<"none" | "show" | "scan">("none");
+  const [qr, setQr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const url = typeof window === "undefined" ? "" : backupUrl(window.location.origin, encodeBackup(settings, places));
+
+  useEffect(() => {
+    if (mode !== "show") return;
+    let alive = true;
+    QRCode.toDataURL(url, { margin: 1, width: 720, errorCorrectionLevel: "L", color: { dark: "#14171F", light: "#FFFFFF" } })
+      .then((d) => alive && setQr(d))
+      .catch(() => alive && setQr(null));
+    return () => {
+      alive = false;
+    };
+  }, [mode, url]);
+
+  const accept = (raw: string) => {
+    const code = extractBackup(raw);
+    const b = code ? decodeBackup(code) : null;
+    if (!b) return false;
+    if (window.confirm(`Načíst nastavení z jiného telefonu? Přepíše se to současné (${b.settings.destinations.length} cílů${b.places.length ? `, ${b.places.length} vlastních míst se přidá` : ""}).`)) {
+      onImport(b.settings, b.places);
+      setMode("none");
+    }
+    return true;
+  };
+
+  const share = async () => {
+    try {
+      if (navigator.share) await navigator.share({ title: "Moje nastavení BrnoGo", url });
+      else {
+        await navigator.clipboard.writeText(url);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2000);
+      }
+    } catch {
+      /* zrušeno */
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className={`btn min-h-11 text-sm ${mode === "show" ? "bg-ink text-bg" : "bg-card-2"}`} onClick={() => setMode(mode === "show" ? "none" : "show")}>
+          <QrCode className="h-4 w-4" /> Odeslat
+        </button>
+        <button type="button" className={`btn min-h-11 text-sm ${mode === "scan" ? "bg-ink text-bg" : "bg-card-2"}`} onClick={() => setMode(mode === "scan" ? "none" : "scan")}>
+          <ScanLine className="h-4 w-4" /> Načíst
+        </button>
+      </div>
+      {mode === "show" && (
+        <div className="space-y-2 text-center">
+          <div className="mx-auto w-full max-w-[280px] rounded-2xl bg-white p-3">{qr ? <img src={qr} alt="QR kód s nastavením" className="w-full" /> : <div className="aspect-square animate-pulse rounded-xl bg-zinc-200" />}</div>
+          <p className="text-xs text-muted">Na druhém telefonu v BrnoGo: Nastavení → Přenos do jiného telefonu → Načíst. Přenesou se cíle, lišta, Šalinkarta, vzhled{places.length ? ` a ${places.length} vlastních míst` : ""}.</p>
+          <div className="flex gap-2">
+            <button type="button" className="btn-primary flex-1" onClick={share}>
+              <Share2 className="h-4 w-4" /> Poslat odkaz
+            </button>
+            <button
+              type="button"
+              className="btn-soft min-h-11 px-4"
+              aria-label="Kopírovat odkaz"
+              onClick={() =>
+                navigator.clipboard.writeText(url).then(() => {
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 2000);
+                }, () => {})
+              }
+            >
+              {copied ? <Check className="h-4 w-4 text-ok" /> : <Copy className="h-4 w-4" />}
+            </button>
+          </div>
+          <p className="text-[11px] text-muted">Pozor: odkaz obsahuje i tvoje místa (Domů, Práce). Posílej ho jen sobě nebo lidem, kterým věříš.</p>
+        </div>
+      )}
+      {mode === "scan" && <ScanView accept={accept} title="Namiř na QR kód z druhého telefonu" />}
+    </div>
+  );
+}

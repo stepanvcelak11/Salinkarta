@@ -9,25 +9,48 @@
   --ink: 20 23 31;
   --muted: 105 112 128;
   --line: 226 229 236;
-  --accent: 200 20 31;
+  --accent-light: 200 20 31;
+  --accent-dark: 240 62 70;
+  --accent: var(--accent-light);
   --ok: 22 150 74;
   --warn: 226 120 0;
   color-scheme: light;
 }
 
+/* tmavý motiv: podle systému (pokud si uživatel nevybral světlý), nebo natvrdo z Nastavení */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: 12 13 17;
     --card: 24 26 33;
     --card-2: 36 39 49;
     --ink: 236 238 242;
     --muted: 152 159 172;
     --line: 46 51 61;
-    --accent: 240 62 70;
+    --accent: var(--accent-dark);
     --ok: 52 199 112;
     --warn: 255 159 40;
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+  --bg: 12 13 17;
+  --card: 24 26 33;
+  --card-2: 36 39 49;
+  --ink: 236 238 242;
+  --muted: 152 159 172;
+  --line: 46 51 61;
+  --accent: var(--accent-dark);
+  --ok: 52 199 112;
+  --warn: 255 159 40;
+  color-scheme: dark;
+}
+
+/* „bez animací“ z Nastavení */
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
 }
 
 html {
@@ -95,10 +118,13 @@ body {
 .vector-map .maplibregl-ctrl-attrib { font-size: 9px; }
 .vector-map .maplibregl-ctrl-group { border-radius: 12px; overflow: hidden; }
 @media (prefers-color-scheme: dark) {
-  .vector-map .maplibregl-ctrl-group, .vector-map .maplibregl-ctrl-attrib { background: #1f2524; }
-  .vector-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
-  .vector-map .maplibregl-ctrl-attrib a { color: #cfd6d2; }
+  :root:not([data-theme="light"]) .vector-map .maplibregl-ctrl-group, :root:not([data-theme="light"]) .vector-map .maplibregl-ctrl-attrib { background: #1f2524; }
+  :root:not([data-theme="light"]) .vector-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+  :root:not([data-theme="light"]) .vector-map .maplibregl-ctrl-attrib a { color: #cfd6d2; }
 }
+:root[data-theme="dark"] .vector-map .maplibregl-ctrl-group, :root[data-theme="dark"] .vector-map .maplibregl-ctrl-attrib { background: #1f2524; }
+:root[data-theme="dark"] .vector-map .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+:root[data-theme="dark"] .vector-map .maplibregl-ctrl-attrib a { color: #cfd6d2; }
 
 /* Úvodní obrazovka – projíždějící vůz MHD */
 @keyframes splash-ltr { 0% { left: calc(-1 * var(--w)); } 100% { left: 100%; } }

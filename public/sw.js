@@ -1,5 +1,5 @@
 /* BrnoGo service worker – offline cache statických souborů a posledních dat */
-const VERSION = "brnogo-v7";
+const VERSION = "brnogo-v8";
 const STATIC_CACHE = `${VERSION}-static`;
 const DATA_CACHE = `${VERSION}-data`;
 const PRECACHE = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon.svg", "/icons/favicon-32.png"];
@@ -130,4 +130,18 @@ self.addEventListener("fetch", (event) => {
       networkFirst(request, STATIC_CACHE, 5000).catch(async () => (await caches.match("/")) || Response.error()),
     );
   }
+});
+
+/* klepnutí na upozornění z cesty („Vyraz teď“, budík na výstup) – otevře / přepne do aplikace */
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if ("focus" in c) return c.focus();
+      }
+      return self.clients.openWindow(target);
+    }),
+  );
 });

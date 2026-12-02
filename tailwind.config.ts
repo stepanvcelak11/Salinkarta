@@ -2,7 +2,8 @@ import type { Config } from "tailwindcss";
 
 export default {
   content: ["./src/**/*.{ts,tsx}"],
-  darkMode: "media",
+  // tmavý motiv podle systému, nebo natvrdo z Nastavení (data-theme na <html>)
+  darkMode: ["variant", ["@media (prefers-color-scheme: dark) { &:where(:root:not([data-theme=light]) *) }", "&:where([data-theme=dark] *)"]],
   theme: {
     extend: {
       colors: {

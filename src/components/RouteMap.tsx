@@ -6,8 +6,8 @@ import { MODE_COLOR, NIGHT_COLOR, pillElement } from "@/lib/map/runtime";
 import { PALETTES } from "@/lib/map/style";
 import type { Connection, LatLon } from "@/lib/types";
 import { useMapPrefs } from "./MapPrefs";
-import { useRef } from "react";
-import { Navigation } from "lucide-react";
+import { useRef, useState } from "react";
+import { Navigation, Video, X } from "lucide-react";
 import { VectorMap, type ReadyCtx } from "./VectorMap";
 
 const distM = (a: LatLon, b: LatLon) => Math.hypot((a.lon - b.lon) * 111_320 * Math.cos((a.lat * Math.PI) / 180), (a.lat - b.lat) * 111_320);
@@ -17,7 +17,7 @@ const bearingDeg = (a: LatLon, b: LatLon) => (Math.atan2((b.lon - a.lon) * Math.
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("cs-CZ", { timeZone: "Europe/Prague", hour: "numeric", minute: "2-digit" });
 
 /** Mapa celé trasy: úseky v barvách linek, pěší úseky čárkovaně, nástupiště a cíl. */
-export function RouteMap({ connection, user, target }: { connection: Connection; user: LatLon | null; target?: (LatLon & { name: string }) | null }) {
+export function RouteMap({ connection, user, target, vehicleId, className = "h-64 rounded-xl" }: { connection: Connection; user: LatLon | null; target?: (LatLon & { name: string }) | null; /** vůz, který zvýraznit (jinak první známý vůz spoje) */ vehicleId?: number | null; className?: string }) {
   const legs = connection.legs.filter((l) => (l.path?.length ?? 0) >= 2);
   const firstPath = connection.legs[0].path;
   const lastPath = connection.legs[connection.legs.length - 1].path;
@@ -26,6 +26,8 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
   if (target && lastPath?.length) pts.push(target);
   const live = useMapPrefs().liveVehicles;
   const ctxRef = useRef<ReadyCtx | null>(null);
+  const [riding, setRiding] = useState(false);
+  const hlId = vehicleId ?? connection.legs.find((l) => l.vehicle)?.vehicle?.id ?? null;
   /** skutečný tvar první jízdy (po kolejích/silnici) – pro směr pohledu ve 3D */
   const firstGeoRef = useRef<LatLon[] | null>(null);
   const first = connection.legs[0];
@@ -51,8 +53,8 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
 
   return (
     <VectorMap
-      key={connection.id}
-      className="h-64 rounded-xl"
+      key={`${connection.id}|${hlId}`}
+      className={className}
       center={pts[0]}
       zoom={14}
       bounds={pts}
@@ -60,7 +62,7 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
       padding={36}
       user={user}
       linesOpacity={0.3}
-      liveVehicles={live && { lines: [...new Set(connection.legs.map((l) => l.line))], highlightId: connection.legs.find((l) => l.vehicle)?.vehicle?.id ?? null, minzoom: 10 }}
+      liveVehicles={live && { lines: [...new Set(connection.legs.map((l) => l.line))], highlightId: hlId, minzoom: 10 }}
       label="Mapa trasy spoje"
       onReady={(ctx) => {
         const { map, lib, variant } = ctx;
@@ -146,11 +148,32 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
         };
       }}
     >
-      {boardAt && (
-        <button type="button" onClick={platform3d} className="absolute left-2 top-2 z-10 flex items-center gap-1 rounded-full bg-card px-2.5 py-1.5 text-xs font-bold shadow-card">
-          <Navigation className="h-3.5 w-3.5 text-accent" /> Nástupiště ve 3D
-        </button>
-      )}
+      <div className="absolute left-2 top-2 z-10 flex flex-wrap gap-1.5">
+        {boardAt && !riding && (
+          <button type="button" onClick={platform3d} className="flex items-center gap-1 rounded-full bg-card px-2.5 py-1.5 text-xs font-bold shadow-card">
+            <Navigation className="h-3.5 w-3.5 text-accent" /> Nástupiště ve 3D
+          </button>
+        )}
+        {live && hlId !== null && (
+          <button
+            type="button"
+            onClick={() => {
+              const ctx = ctxRef.current;
+              if (!ctx) return;
+              if (riding) {
+                ctx.follow(null);
+                return;
+              }
+              setRiding(true);
+              ctx.follow(hlId, () => setRiding(false));
+            }}
+            className={`flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold shadow-card ${riding ? "bg-accent text-white" : "bg-card"}`}
+            aria-pressed={riding}
+          >
+            {riding ? <X className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5 text-accent" />} {riding ? "Přestat sledovat" : "Jet s vozem"}
+          </button>
+        )}
+      </div>
     </VectorMap>
   );
 }

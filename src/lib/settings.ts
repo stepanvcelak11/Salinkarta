@@ -19,6 +19,8 @@ export const destinationSchema = z.object({
   priority: z.number().int(),
   /** konkrétní zastávky pro tento cíl (např. šalina a autobus s různými názvy) */
   stops: z.array(z.object({ id: z.string().min(1).max(120), name: z.string().max(80) })).max(4).default([]),
+  /** kdy má být cíl na úvodní obrazovce první (dny 0 = neděle … 6 = sobota, minuty dne) */
+  when: z.array(z.object({ days: z.array(z.number().int().min(0).max(6)).max(7), from: z.number().int().min(0).max(1440), to: z.number().int().min(0).max(1440) })).max(4).default([]),
 });
 
 export type Destination = z.infer<typeof destinationSchema>;
@@ -39,10 +41,23 @@ export type SalinkartaPass = z.infer<typeof passSchema>;
 export const DEFAULT_PASS: SalinkartaPass = { validTo: null, label: "", carrier: "", url: "" };
 
 /** Nástroje, které si lze dát do spodní lišty (Nastavení je v ní vždy). */
-export const DOCK_ITEMS = ["ticket", "rescue", "parking", "traffic", "night", "disruptions", "map", "brno3d"] as const;
+export const DOCK_ITEMS = ["ticket", "rescue", "parking", "traffic", "night", "disruptions", "map", "brno3d", "stats"] as const;
 export type DockItem = (typeof DOCK_ITEMS)[number];
 export const DOCK_MAX = 4;
 export const DEFAULT_DOCK: DockItem[] = ["parking", "traffic", "rescue", "ticket"];
+
+export const THEMES = ["system", "light", "dark"] as const;
+export const ACCENTS = ["red", "blue", "green", "purple", "orange", "pink"] as const;
+export type Accent = (typeof ACCENTS)[number];
+/** barva zvýraznění: [světlý motiv, tmavý motiv] jako „r g b“ */
+export const ACCENT_RGB: Record<Accent, [string, string, string]> = {
+  red: ["200 20 31", "240 62 70", "Červená"],
+  blue: ["10 108 183", "77 160 235", "Modrá"],
+  green: ["0 133 58", "52 199 112", "Zelená"],
+  purple: ["110 60 200", "170 130 255", "Fialová"],
+  orange: ["214 98 0", "255 159 40", "Oranžová"],
+  pink: ["200 30 110", "255 100 170", "Růžová"],
+};
 
 export const settingsSchema = z.object({
   version: z.literal(1),
@@ -68,6 +83,34 @@ export const settingsSchema = z.object({
   liveVehicles: z.boolean().default(true),
   /** dojezdová mapa „Kam to stihnu?“ ve velké mapě */
   reachMap: z.boolean().default(false),
+  /** vzhled aplikace */
+  appearance: z
+    .object({
+      theme: z.enum(THEMES).default("system"),
+      accent: z.enum(ACCENTS).default("red"),
+      /** velikost písma (1 = výchozí) */
+      textScale: z.number().min(0.85).max(1.4).default(1),
+      /** bez animací (úvodní obrazovka, částice) */
+      reduceMotion: z.boolean().default(false),
+    })
+    .default({}),
+  /** úvodní obrazovka se učí, kam kdy jezdíš */
+  smartOrder: z.boolean().default(true),
+  /** upozornění během cesty („Jedu tímto“) */
+  alerts: z
+    .object({
+      /** kolik minut předem upozornit „Vyraz teď“ */
+      leaveLeadMin: z.number().int().min(0).max(10).default(1),
+      /** budík zastávku před výstupem */
+      alight: z.boolean().default(true),
+      /** hlídat přestupy a hledat náhradu */
+      transfer: z.boolean().default(true),
+      /** nechat displej svítit během cesty (aplikace pak hlídá spolehlivěji) */
+      keepAwake: z.boolean().default(false),
+    })
+    .default({}),
+  /** v dešti a mrazu preferovat spoje s kratší chůzí a zastávky s budkou */
+  weatherAware: z.boolean().default(true),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
@@ -75,10 +118,10 @@ export type Settings = z.infer<typeof settingsSchema>;
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
   destinations: [
-    { id: "home", label: "Domů", icon: "home", role: "home", placeName: "Královo Pole, nádraží", lat: 49.22986, lon: 16.59559, priority: 0, stops: [] },
-    { id: "work", label: "Práce / Škola", icon: "work", role: "work", placeName: "Technologický park", lat: 49.23156, lon: 16.5769, priority: 1, stops: [] },
-    { id: "station", label: "Hlavní nádraží", icon: "station", role: "other", placeName: "Hlavní nádraží", lat: 49.19179, lon: 16.61286, priority: 2, stops: [] },
-    { id: "shop", label: "Nákup", icon: "shop", role: "other", placeName: "Česká (centrum)", lat: 49.19794, lon: 16.60592, priority: 3, stops: [] },
+    { id: "home", label: "Domů", icon: "home", role: "home", placeName: "Královo Pole, nádraží", lat: 49.22986, lon: 16.59559, priority: 0, stops: [], when: [] },
+    { id: "work", label: "Práce / Škola", icon: "work", role: "work", placeName: "Technologický park", lat: 49.23156, lon: 16.5769, priority: 1, stops: [], when: [] },
+    { id: "station", label: "Hlavní nádraží", icon: "station", role: "other", placeName: "Hlavní nádraží", lat: 49.19179, lon: 16.61286, priority: 2, stops: [], when: [] },
+    { id: "shop", label: "Nákup", icon: "shop", role: "other", placeName: "Česká (centrum)", lat: 49.19794, lon: 16.60592, priority: 3, stops: [], when: [] },
   ],
   weights: { ...DEFAULT_WEIGHTS },
   radiusM: 600,
@@ -93,6 +136,10 @@ export const DEFAULT_SETTINGS: Settings = {
   dock: [...DEFAULT_DOCK],
   liveVehicles: true,
   reachMap: false,
+  appearance: { theme: "system", accent: "red", textScale: 1, reduceMotion: false },
+  smartOrder: true,
+  alerts: { leaveLeadMin: 1, alight: true, transfer: true, keepAwake: false },
+  weatherAware: true,
 };
 
 export const SETTINGS_KEY = "brnogo.settings.v1";

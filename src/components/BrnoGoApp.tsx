@@ -15,7 +15,11 @@ import { haversine, walkMinutes } from "@/lib/geo";
 import { nearestStops, primaryMode, rankStops, type RankedStop } from "@/lib/scoring";
 import type { Destination } from "@/lib/settings";
 import { pragueMinutes } from "@/lib/time";
-import { isNightTime, orderDestinations, dayPeriod } from "@/lib/timeContext";
+import { isNightTime } from "@/lib/timeContext";
+import { logPick, smartOrder } from "@/lib/habits";
+import { applyAppearance } from "@/lib/appearance";
+import { decodeBackup } from "@/lib/backup";
+import { useTrip } from "@/hooks/useTrip";
 import type { DisruptionsResponse, StopsResponse, Weather } from "@/lib/types";
 import { BottomBar, type ToolSheet } from "./BottomBar";
 import { MapPrefsContext } from "./MapPrefs";
@@ -40,8 +44,10 @@ import { ParkingSheet } from "./sheets/ParkingSheet";
 import { RescueSheet } from "./sheets/RescueSheet";
 import { SettingsSheet } from "./sheets/SettingsSheet";
 import { TicketSheet } from "./sheets/TicketSheet";
+import { StatsSheet } from "./sheets/StatsSheet";
+import { TripBanner, TripSheet } from "./sheets/TripSheet";
 
-type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "brno3d" | "departures" | "import" | null;
+type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "brno3d" | "departures" | "import" | "trip" | null;
 
 export function BrnoGoApp() {
   const { settings, loaded, save, update } = useSettings();
@@ -53,6 +59,10 @@ export function BrnoGoApp() {
     [settings.liveVehicles, settings.reachMap, settings.walkSpeedKmh, settings.detour],
   );
   const location = useLocation(settings.locationMode, settings.simulatedPlaceId);
+  // vzhled z nastavení (motiv, barva, písmo)
+  useEffect(() => {
+    if (loaded) applyAppearance(settings.appearance);
+  }, [loaded, settings.appearance]);
   const stopsApi = useApi<StopsResponse>("/api/stops");
   const platformsApi = useApi<PlatformsResponse>("/api/platforms");
   const disruptionsApi = useApi<DisruptionsResponse>("/api/disruptions", 5 * 60_000);
@@ -69,6 +79,7 @@ export function BrnoGoApp() {
   const manualStop = manualStopId ? (stops.find((s) => s.id === manualStopId) ?? null) : null;
   const position = location.position ?? (manualStop ? { lat: manualStop.lat, lon: manualStop.lon } : null);
   const hasRealPosition = location.position !== null;
+  const tripApi = useTrip(stops, location.position, settings.alerts);
 
   // zkratky z manifestu (?action=night / ticket)
   useEffect(() => {
@@ -76,6 +87,7 @@ export function BrnoGoApp() {
     if (action === "night") setSheet("night");
     if (action === "ticket") setSheet("ticket");
     if (action === "search") setSheet("search");
+    if (action === "trip") setSheet("trip");
     // sdílená místa z odkazu / QR kódu (?mista=…)
     const shared = new URLSearchParams(window.location.search).get("mista");
     if (shared) {
@@ -97,6 +109,40 @@ export function BrnoGoApp() {
       window.removeEventListener("offline", on);
     };
   }, []);
+
+  // zástupce na ploše (?jet=cíl) a přenos nastavení (?nastaveni=…) – až po načtení nastavení
+  const linkHandled = useRef(false);
+  useEffect(() => {
+    if (!loaded || linkHandled.current) return;
+    linkHandled.current = true;
+    const q = new URLSearchParams(window.location.search);
+    const url = new URL(window.location.href);
+    const jet = q.get("jet");
+    if (jet) {
+      const lat = Number(q.get("lat")), lon = Number(q.get("lon"));
+      const d =
+        settings.destinations.find((x) => x.id === jet) ??
+        settings.destinations.find((x) => x.role === jet) ??
+        (Number.isFinite(lat) && Number.isFinite(lon) && lat && lon
+          ? { id: `jet-${jet}`, label: q.get("n") ?? "Cíl", icon: "star" as const, role: "other" as const, placeName: q.get("m") ?? q.get("n") ?? "Cíl", lat, lon, priority: 99, stops: [], when: [] }
+          : null);
+      if (d) {
+        setDestination(d);
+        setSheet("connections");
+      }
+      ["jet", "n", "lat", "lon", "m"].forEach((k) => url.searchParams.delete(k));
+    }
+    const code = q.get("nastaveni");
+    if (code) {
+      url.searchParams.delete("nastaveni");
+      const b = decodeBackup(code);
+      if (b && window.confirm(`Načíst nastavení BrnoGo z odkazu? Přepíše se to současné (${b.settings.destinations.length} cílů${b.places.length ? ` + ${b.places.length} vlastních míst` : ""}).`)) {
+        save(b.settings);
+        if (b.places.length) mine.addMany(b.places);
+      }
+    }
+    if (jet || code) window.history.replaceState(null, "", url.toString());
+  }, [loaded, settings.destinations, save, mine]);
 
   // GPS zamítnuta a není ručně vybraná zastávka → okamžitě nabídnout výběr
   const prompted = useRef(false);
@@ -162,9 +208,10 @@ export function BrnoGoApp() {
   const weatherApi = useApi<Weather>(weatherPoint ? `/api/weather?lat=${weatherPoint.lat.toFixed(3)}&lon=${weatherPoint.lon.toFixed(3)}` : null, 10 * 60_000);
 
   const minutesOfDay = pragueMinutes(now);
-  const orderedDestinations = useMemo(() => orderDestinations(settings.destinations, minutesOfDay), [settings.destinations, minutesOfDay]);
-  const period = dayPeriod(minutesOfDay);
-  const promotedId = period === "morning" ? (orderedDestinations.find((d) => d.role === "work")?.id ?? null) : period === "afternoon" ? (orderedDestinations.find((d) => d.role === "home")?.id ?? null) : null;
+  // pořadí cílů: vlastní časy u cílů > naučené návyky > ráno práce / odpoledne domů
+  const smart = useMemo(() => smartOrder(settings.destinations, now, settings.smartOrder), [settings.destinations, now, settings.smartOrder]);
+  const orderedDestinations = smart.ordered;
+  const promotedId = smart.promotedId;
   const home = settings.destinations.find((d) => d.role === "home") ?? null;
   const night = isNightTime(minutesOfDay);
 
@@ -239,6 +286,8 @@ export function BrnoGoApp() {
           </button>
         </div>
 
+        {tripApi.trip && <TripBanner trip={tripApi.trip} state={tripApi.state} onOpen={() => setSheet("trip")} />}
+
         <DisruptionBanner items={activeDisruptions} onOpen={() => setSheet("disruptions")} />
 
         <StopHeader
@@ -281,6 +330,7 @@ export function BrnoGoApp() {
           detour={settings.detour}
           style={settings.travelStyle}
           onPick={(d) => {
+            logPick(d.id);
             setDestination(d);
             setSheet("connections");
           }}
@@ -323,7 +373,27 @@ export function BrnoGoApp() {
         style={settings.travelStyle}
         onStyleChange={(s) => update({ travelStyle: s })}
         exitBufferMin={settings.exitBufferMin}
+        weather={weatherApi.data}
+        weatherAware={settings.weatherAware}
+        onRide={(c) => {
+          tripApi.start(c, destination ? { lat: destination.lat, lon: destination.lon, name: destination.placeName } : null, c.originWalkMin !== undefined ? c.originWalkMin + settings.exitBufferMin : walkMin);
+          setSheet("trip");
+        }}
       />
+      <TripSheet
+        open={sheet === "trip"}
+        onClose={closeSheet}
+        api={tripApi}
+        user={location.position}
+        now={now}
+        alerts={settings.alerts}
+        onAlerts={(alerts) => update({ alerts })}
+        walkSpeedKmh={settings.walkSpeedKmh}
+        detour={settings.detour}
+        style={settings.travelStyle}
+        onSwitch={(c) => tripApi.trip && tripApi.start(c, tripApi.trip.target, 0)}
+      />
+      <StatsSheet open={sheet === "stats"} onClose={closeSheet} />
       <NightSheet open={sheet === "night"} onClose={closeSheet} home={home} position={position} stopId={selected?.stop.id ?? null} now={now} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} />
       <ParkingSheet open={sheet === "parking"} onClose={closeSheet} position={position} now={now} />
       <RescueSheet open={sheet === "rescue"} onClose={closeSheet} position={position} stops={stops} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} mine={mine} />
@@ -383,6 +453,11 @@ export function BrnoGoApp() {
         stops={stops}
         position={location.position}
         focusSection={settingsFocus}
+        places={mine.places}
+        onImport={(s2, p) => {
+          save(s2);
+          if (p.length) mine.addMany(p);
+        }}
       />
       <DisruptionsSheet open={sheet === "disruptions"} onClose={closeSheet} items={relevantDisruptions} lineModes={lineModes} />
       <LocationSheet

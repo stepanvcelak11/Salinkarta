@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronDown, Gauge, LayoutGrid, Map as MapIcon, MapPin, Minus, Navigation, Plus, RotateCcw, Save, Star, Ticket, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BellRing, Brain, ChevronDown, Gauge, LayoutGrid, Map as MapIcon, MapPin, Minus, Navigation, Palette, Plus, RotateCcw, Save, Smartphone, Star, Ticket, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useApi } from "@/hooks/useApi";
 import { PRESET_TARGETS, SIMULATED_PLACES } from "@/lib/places";
@@ -12,6 +12,10 @@ import { DOCK_META } from "../BottomBar";
 import { DestinationIcon, ICON_LABELS } from "../DestinationIcon";
 import { PlacePicker } from "../PlacePicker";
 import { TravelStyleSlider } from "../TravelStyleSlider";
+import { AppearanceEditor, BackupPanel, NotifyButton, ShortcutButton, WhenRules } from "../settings/Extras";
+import { applyAppearance } from "@/lib/appearance";
+import { clearHabits, pickCounts } from "@/lib/habits";
+import type { Amenity } from "@/lib/types";
 
 interface Props {
   open: boolean;
@@ -21,6 +25,9 @@ interface Props {
   stops: Stop[];
   position: LatLon | null;
   focusSection?: string | null;
+  /** vlastní místa (pro přenos do jiného telefonu) */
+  places: Amenity[];
+  onImport: (s: Settings, places: Amenity[]) => void;
 }
 
 interface Status {
@@ -42,7 +49,7 @@ function NumberField({ label, value, step, min, max, suffix, onChange }: { label
   );
 }
 
-type SectionId = "cile" | "lista" | "salinkarta" | "cestovani" | "zastavky" | "poloha" | "mapa";
+type SectionId = "cile" | "lista" | "salinkarta" | "cestovani" | "zastavky" | "poloha" | "mapa" | "vzhled" | "chytre" | "upozorneni" | "prenos";
 
 function Switch({ checked, onChange, title, hint }: { checked: boolean; onChange: (v: boolean) => void; title: string; hint: string }) {
   return (
@@ -77,7 +84,7 @@ function Section({ id, open, onToggle, Icon, title, summary, children }: { id: S
 }
 
 /** Nastavení: oblíbené cíle, koeficienty dopravy, chůze a výchozí poloha (uloženo v localStorage). */
-export function SettingsSheet({ open, onClose, settings, onSave, stops, position, focusSection }: Props) {
+export function SettingsSheet({ open, onClose, settings, onSave, stops, position, focusSection, places, onImport }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
   const status = useApi<Status>(open ? "/api/status" : null);
@@ -102,6 +109,16 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
 
   const dests = [...draft.destinations].sort((a, b) => a.priority - b.priority);
 
+  // náhled vzhledu hned při výběru; bez uložení se po zavření vrátí původní
+  useEffect(() => {
+    if (open) applyAppearance(draft.appearance);
+    else applyAppearance(settings.appearance);
+  }, [open, draft.appearance, settings.appearance]);
+  const [habitCounts, setHabitCounts] = useState<Map<string, number>>(new Map());
+  useEffect(() => {
+    if (open) setHabitCounts(pickCounts());
+  }, [open]);
+
   const setDest = (id: string, patch: Partial<Destination>) =>
     setDraft((d) => ({ ...d, destinations: d.destinations.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
 
@@ -120,7 +137,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
     setEditDest(id);
     setDraft((d) => ({
       ...d,
-      destinations: [...d.destinations, { id, label: "Nový cíl", icon: "star", role: "other", placeName: p.name, lat: p.lat, lon: p.lon, priority: d.destinations.length, stops: [] }],
+      destinations: [...d.destinations, { id, label: "Nový cíl", icon: "star", role: "other", placeName: p.name, lat: p.lat, lon: p.lon, priority: d.destinations.length, stops: [], when: [] }],
     }));
   };
 
@@ -247,6 +264,8 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
                   )}
                   <p className="mt-1 text-[11px] text-muted">Bez zastávek hledám všechny zastávky do ~650 m od místa. Se zastávkami si při hledání vybereš, na kterou jet.</p>
                 </div>
+                <WhenRules rules={d.when ?? []} onChange={(when) => setDest(d.id, { when })} />
+                <ShortcutButton d={d} />
                 <div className="flex gap-2">
                   <button type="button" className="btn-soft min-h-9 flex-1" onClick={() => move(d.id, -1)} disabled={i === 0} aria-label="Posunout výš">
                     <ArrowUp className="h-4 w-4" />
@@ -378,6 +397,79 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           <TravelStyleSlider value={draft.travelStyle} onChange={(st) => setDraft((d) => ({ ...d, travelStyle: st }))} />
           <NumberField label="Rychlost chůze" value={draft.walkSpeedKmh} step={0.1} min={2} max={8} suffix=" km/h" onChange={(v) => setDraft((d) => ({ ...d, walkSpeedKmh: v }))} />
           <NumberField label="Rezerva na cestu ven (budova, výtah…)" value={draft.exitBufferMin} step={1} min={0} max={15} suffix=" min" onChange={(v) => setDraft((d) => ({ ...d, exitBufferMin: v }))} />
+          <Switch
+            checked={draft.weatherAware}
+            onChange={(v) => setDraft((d) => ({ ...d, weatherAware: v }))}
+            title="Zohlednit počasí"
+            hint="Když prší, sněží nebo mrzne, dám nahoru spoj s nejkratší chůzí a ukážu, která nástupiště mají budku."
+          />
+        </Section>
+
+        <Section
+          id="upozorneni"
+          open={openSec === "upozorneni"}
+          onToggle={toggle}
+          Icon={BellRing}
+          title="Upozornění na cestě"
+          summary={[draft.alerts.leaveLeadMin ? `„Vyraz“ ${draft.alerts.leaveLeadMin} min předem` : "„Vyraz“ přesně", draft.alerts.alight ? "budík na výstup" : null, draft.alerts.transfer ? "přestupy" : null].filter(Boolean).join(" · ")}
+        >
+          <p className="text-xs text-muted">Platí pro cestu spuštěnou tlačítkem „Jedu tímto“ u spoje.</p>
+          <NumberField label="Upozornit „Vyraz teď“ předem" value={draft.alerts.leaveLeadMin} step={1} min={0} max={10} suffix=" min" onChange={(v) => setDraft((d) => ({ ...d, alerts: { ...d.alerts, leaveLeadMin: v } }))} />
+          <Switch checked={draft.alerts.alight} onChange={(v) => setDraft((d) => ({ ...d, alerts: { ...d.alerts, alight: v } }))} title="Budík na výstup" hint="Zavibruje a cinkne zastávku před tou, kde vystupuješ – i když usneš v nočním rozjezdu." />
+          <Switch checked={draft.alerts.transfer} onChange={(v) => setDraft((d) => ({ ...d, alerts: { ...d.alerts, transfer: v } }))} title="Hlídat přestupy" hint="Podle zpoždění obou vozů poznám, že přestup nestihneš, a hned ukážu náhradu." />
+          <Switch checked={draft.alerts.keepAwake} onChange={(v) => setDraft((d) => ({ ...d, alerts: { ...d.alerts, keepAwake: v } }))} title="Displej svítí během cesty" hint="Telefon BrnoGo neuspí, takže upozornění přijdou určitě (stojí trochu baterie)." />
+          <NotifyButton />
+        </Section>
+
+        <Section
+          id="chytre"
+          open={openSec === "chytre"}
+          onToggle={toggle}
+          Icon={Brain}
+          title="Chytrá úvodní obrazovka"
+          summary={draft.smartOrder ? "Učí se, kam kdy jezdíš" : "Jen podle pravidel cílů"}
+        >
+          <Switch
+            checked={draft.smartOrder}
+            onChange={(v) => setDraft((d) => ({ ...d, smartOrder: v }))}
+            title="Učit se moje cesty"
+            hint="Podle toho, kdy který cíl otevíráš, dám ten pravděpodobný nahoru (ráno Práce, v pátek večer Centrum…). Vlastní časy u cílů mají přednost."
+          />
+          {habitCounts.size > 0 && (
+            <div className="rounded-xl bg-card-2 p-3 text-xs">
+              <p className="font-semibold">Co už vím</p>
+              <ul className="mt-1 space-y-0.5 text-muted">
+                {dests
+                  .filter((d) => habitCounts.get(d.id))
+                  .map((d) => (
+                    <li key={d.id}>
+                      {d.label}: {habitCounts.get(d.id)}× otevřeno
+                    </li>
+                  ))}
+              </ul>
+              <button
+                type="button"
+                className="btn-soft mt-2 min-h-8 w-full text-xs"
+                onClick={() => {
+                  clearHabits();
+                  setHabitCounts(new Map());
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Zapomenout naučené
+              </button>
+            </div>
+          )}
+        </Section>
+
+        <Section
+          id="vzhled"
+          open={openSec === "vzhled"}
+          onToggle={toggle}
+          Icon={Palette}
+          title="Vzhled"
+          summary={`${draft.appearance.theme === "system" ? "Podle telefonu" : draft.appearance.theme === "dark" ? "Tmavý" : "Světlý"} · písmo ${Math.round(draft.appearance.textScale * 100)} %${draft.appearance.reduceMotion ? " · bez animací" : ""}`}
+        >
+          <AppearanceEditor value={draft.appearance} onChange={(appearance) => setDraft((d) => ({ ...d, appearance }))} />
         </Section>
 
         <Section id="zastavky" open={openSec === "zastavky"} onToggle={toggle} Icon={Gauge} title="Výběr nejbližší zastávky" summary={`Okruh ${draft.radiusM} m · šalina ${draft.weights.tram}× · trolejbus ${draft.weights.trolleybus}× · bus ${draft.weights.bus}×`}>
@@ -435,6 +527,17 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
             onChange={(v) => setDraft((d) => ({ ...d, reachMap: v }))}
             title="Dojezdová mapa „Kam to stihnu?“"
             hint="Ve velké mapě přibude tlačítko, které obarví, kam se odsud dostaneš za 10, 20 a 30 minut."
+          />
+        </Section>
+
+        <Section id="prenos" open={openSec === "prenos"} onToggle={toggle} Icon={Smartphone} title="Přenos do jiného telefonu" summary="QR kód nebo odkaz s celým nastavením">
+          <BackupPanel
+            settings={settings}
+            places={places}
+            onImport={(s2, p) => {
+              onImport(s2, p);
+              onClose();
+            }}
           />
         </Section>
 

@@ -4,7 +4,7 @@ import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { subscribeVehicles } from "../liveStore";
 import type { StreamVehicle } from "../liveVehicles";
 import { loadLineSnap, snapToLine } from "./lineSnap";
-import { MotionModel, type JamRange, type MotionFrame, type Profiles } from "./liveMotion";
+import { MotionModel, pointAt, type JamRange, type MotionFrame, type Profiles } from "./liveMotion";
 import { MODE_COLOR, NIGHT_COLOR } from "./runtime";
 import { FONT_B, type MapVariant } from "./style";
 import type { Vehicles3D } from "./vehicles3d";
@@ -85,6 +85,8 @@ export interface LiveLayerOptions {
 export interface LiveHandle {
   (): void;
   set3d(on: boolean, variant: MapVariant): void;
+  /** kamera jede s vozem (null = přestat); onEnd se zavolá, když sledování skončí (uživatel posune mapu, vůz zmizí) */
+  follow(id: number | null, onEnd?: () => void): void;
 }
 
 /**
@@ -137,11 +139,29 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   let lastDraw = 0;
   let three: Vehicles3D | null = null;
   let want3d = false;
+  // sledování vozu kamerou („Jedu s vozem“)
+  let followId: number | null = null;
+  let followStart = 0;
+  let followEnd: (() => void) | undefined;
+  let followMissing = 0;
+  let camBearing = 0;
+  const stopFollow = () => {
+    if (followId === null) return;
+    followId = null;
+    const cb = followEnd;
+    followEnd = undefined;
+    cb?.();
+  };
+  const onUserMove = (e: { originalEvent?: unknown }) => {
+    if (e.originalEvent) stopFollow();
+  };
+  map.on("dragstart", onUserMove);
+  map.on("rotatestart", onUserMove);
   const frame = (ts: number) => {
     raf = requestAnimationFrame(frame);
     const live3d = want3d && three && !three.failed();
     const due = ts - lastDraw >= 80;
-    if (!live3d && !due) return;
+    if (!live3d && !due && followId === null) return;
     const dt = Math.min(1, (ts - last) / 1000);
     last = ts;
     const frames: MotionFrame[] = model.step(dt);
@@ -155,12 +175,47 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
       x.bearing = p.bearing;
       x.snapped = true;
     }
+    if (followId !== null) {
+      const f = frames.find((x) => x.id === followId);
+      if (!f) {
+        // vůz chvíli není ve streamu – po ~8 s sledování ukonči
+        if ((followMissing += dt) > 8) stopFollow();
+      } else {
+        followMissing = 0;
+        // kamera kousek za vozem, dívá se ve směru jízdy; plynulé natáčení
+        const db = ((f.bearing - camBearing + 540) % 360) - 180;
+        camBearing = (camBearing + db * Math.min(1, dt * 2.5) + 360) % 360;
+        const k = Math.min(1, (ts - followStart) / 1200);
+        const ahead = 18; // m před vozem – vůz je ve spodní části obrazu
+        const rad = (camBearing * Math.PI) / 180;
+        const lat = f.lat + (Math.cos(rad) * ahead) / 111_320;
+        const lon = f.lon + (Math.sin(rad) * ahead) / (111_320 * Math.cos((f.lat * Math.PI) / 180));
+        const c = map.getCenter();
+        const z = map.getZoom(), p = map.getPitch();
+        map.jumpTo({
+          center: k < 1 ? [c.lng + (lon - c.lng) * k, c.lat + (lat - c.lat) * k] : [lon, lat],
+          bearing: camBearing,
+          zoom: k < 1 ? z + (18.3 - z) * k * 0.25 : z,
+          pitch: k < 1 ? p + (66 - p) * k * 0.25 : p,
+        });
+      }
+    }
     if (live3d) {
-      three!.setFrames(frames, hl);
+      three!.setFrames(frames, followId ?? hl);
       if (map.getZoom() >= 15) map.triggerRepaint();
     }
     if (!due) return;
     lastDraw = ts;
+    // ve 3D: vůz odsunutý ve frontě na zastávce – číslo linky jede s modelem
+    if (live3d && map.getZoom() >= 15)
+      for (const x of frames) {
+        const b = three!.backOf(x.id);
+        if (b > 0.3 && x.track) {
+          const p = pointAt(x.track, x.s - b);
+          x.lat = p.lat;
+          x.lon = p.lon;
+        }
+      }
     const features: GeoJSON.Feature[] = frames.map((x) => ({
       type: "Feature",
       properties: { id: x.id, line: x.v.line, icon: iconFor(x.v), bearing: x.bearing, t: x.track || x.snapped ? 1 : 0, color: ICONS[iconFor(x.v).slice(4) as keyof typeof ICONS] },
@@ -197,6 +252,9 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     disposed = true;
     clearTimeout(prefetch);
     clearInterval(jamTimer);
+    map.off("dragstart", onUserMove);
+    map.off("rotatestart", onUserMove);
+    followId = null;
     unsubscribe();
     if (raf) cancelAnimationFrame(raf);
     if (three) {
@@ -217,6 +275,17 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     }
     three?.setVariant(variant);
     show3d(on && !!three && !three.failed());
+  };
+  handle.follow = (id, onEnd) => {
+    if (id === null) {
+      stopFollow();
+      return;
+    }
+    followEnd = onEnd;
+    followId = id;
+    followStart = performance.now();
+    followMissing = 0;
+    camBearing = map.getBearing();
   };
   return handle;
 }

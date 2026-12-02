@@ -2,11 +2,13 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Map as MlMap, StyleSpecification, LayerSpecification } from "maplibre-gl";
-import { Box, Compass, LocateFixed, Mountain } from "lucide-react";
+import { Box, Compass, LocateFixed, Mountain, Video, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { PlatformsResponse } from "@/app/api/platforms/route";
 import type { SheltersResponse } from "@/app/api/shelters/route";
 import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, MODE_COLOR, tilesUrl } from "@/lib/map/runtime";
+import { attachLiveVehicles, type LiveHandle } from "@/lib/map/liveLayer";
+import { useMapPrefs } from "./MapPrefs";
 import { buildStops3d, orientFromLines, platformKey, type Orientation } from "@/lib/map/stops3d";
 import { buildStyle, FONT, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
 import type { LatLon, Stop } from "@/lib/types";
@@ -68,6 +70,10 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
   const [pitched, setPitched] = useState(true);
   const [info, setInfo] = useState<string | null>(null);
   const data = useRef<{ platforms: PlatformsResponse | null; shelters: SheltersResponse | null }>({ platforms: null, shelters: null });
+  const liveOn = useMapPrefs().liveVehicles;
+  const liveRef = useRef<LiveHandle | null>(null);
+  /** vůz, se kterým jede kamera */
+  const [riding, setRiding] = useState<{ id: number; line: string } | null>(null);
 
   useEffect(() => {
     if (!hasWebGL()) {
@@ -85,6 +91,20 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
       addLinesLayer(m, variant, { opacity: 0.9 });
       addStopsLayer(m, stops, variant, { maxzoom: 15.5, labelMinzoom: 14 });
       if (user) addUserDot(m, user);
+      // živé vozy MHD jako 3D modely (na terénu) – klepnutím na vůz s ním kamera pojede
+      if (liveOn && !liveRef.current) {
+        const h = attachLiveVehicles(m, { minzoom: 12 });
+        liveRef.current = h;
+        h.set3d(true, variant);
+        m.on("click", "vozy", (e) => {
+          const f = e.features?.[0];
+          const id = Number(f?.properties?.id);
+          if (!id) return;
+          setRiding({ id, line: String(f?.properties?.line ?? "") });
+          m.easeTo({ pitch: 66, zoom: Math.max(m.getZoom(), 17.8), duration: 600 });
+          h.follow(id, () => setRiding(null));
+        });
+      }
       const pl = data.current.platforms?.platforms ?? [];
       const sh = data.current.shelters?.points ?? [];
       const { boxes, labels } = buildStops3d(pl, sh, orient);
@@ -181,6 +201,8 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
       .catch(() => !disposed && setFailed(true));
     return () => {
       disposed = true;
+      liveRef.current?.();
+      liveRef.current = null;
       map?.remove();
       mapRef.current = null;
     };
@@ -233,9 +255,18 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
             <Mountain className="h-3.5 w-3.5 text-ok" /> Terén
           </button>
         </div>
+        {riding && (
+          <div className="absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
+            <Video className="h-4 w-4 shrink-0 text-accent" />
+            <span className="min-w-0 flex-1 truncate">Jedeš s vozem linky {riding.line} (č. {riding.id})</span>
+            <button type="button" className="btn-soft min-h-8 px-2.5 text-xs" onClick={() => liveRef.current?.follow(null)}>
+              <X className="h-3.5 w-3.5" /> Vystoupit
+            </button>
+          </div>
+        )}
       </div>
       <p className="px-1 text-[11px] text-muted">
-        Dva prsty: otáčení a naklopení. Budky jsou jen tam, kde je podle OpenStreetMap opravdu mají; střecha a cedule mají barvu šaliny, trolejbusu nebo autobusu.
+        Dva prsty: otáčení a naklopení.{liveOn ? " Šaliny, trolejbusy a busy jezdí živě – klepni na vůz a pojedeš s ním." : ""} Budky jsou jen tam, kde je podle OpenStreetMap opravdu mají; střecha a cedule mají barvu šaliny, trolejbusu nebo autobusu.
       </p>
       {info && <p className="px-1 text-[11px] text-warn">{info}</p>}
     </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { isDark } from "@/lib/appearance";
 
 /**
  * Měsíční motiv úvodní obrazovky – každý měsíc něco jiného z brněnského roku.
@@ -53,7 +54,7 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 function forScheme(colors: string[]): string[] {
   let dark = true;
   try {
-    dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    dark = isDark();
   } catch {
     /* nic */
   }

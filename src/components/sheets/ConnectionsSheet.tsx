@@ -7,7 +7,9 @@ import { haversine, walkMinutes } from "@/lib/geo";
 import { formatClock } from "@/lib/time";
 import { catchable, catchVerdict, legDelay, shownWalkMinutes } from "@/lib/catch";
 import type { Destination } from "@/lib/settings";
-import type { ConnectionsResponse, LatLon, Stop } from "@/lib/types";
+import type { Connection, ConnectionsResponse, LatLon, Stop, Weather } from "@/lib/types";
+import type { SheltersResponse } from "@/app/api/shelters/route";
+import { badWeather, leastWalking } from "@/lib/weatherAdvice";
 import { BottomSheet } from "../BottomSheet";
 import { ConnectionCard, ConnectionSkeleton } from "../ConnectionCard";
 import { DestinationIcon } from "../DestinationIcon";
@@ -29,10 +31,27 @@ interface Props {
   style: TravelStyle;
   onStyleChange: (s: TravelStyle) => void;
   exitBufferMin: number;
+  weather?: Weather | null;
+  /** zohlednit počasí (méně chůze v dešti, budky) */
+  weatherAware?: boolean;
+  onRide?: (c: Connection) => void;
+}
+
+/** Má nástupiště budku? (z OpenStreetMap, do 25 m) */
+function shelterAt(points: SheltersResponse["points"] | undefined, p: LatLon | null | undefined): boolean | null {
+  if (!points || !p) return null;
+  let best: [number, 0 | 1] | null = null;
+  for (const [lat, lon, has] of points) {
+    const d = haversine(p, { lat, lon });
+    if (d <= 25 && (!best || d < best[0])) best = [d, has];
+  }
+  return best ? best[1] === 1 : null;
 }
 
 /** Nejbližší 3–4 spoje z vybrané zastávky do cíle včetně „Stíhám to?“ a mapy nástupiště. */
-export function ConnectionsSheet({ open, onClose, destination, stop, user, walkMin, now, walkSpeedKmh, detour, onLines, style, onStyleChange, exitBufferMin }: Props) {
+export function ConnectionsSheet({ open, onClose, destination, stop, user, walkMin, now, walkSpeedKmh, detour, onLines, style, onStyleChange, exitBufferMin, weather, weatherAware = true, onRide }: Props) {
+  const bad = weatherAware ? badWeather(weather) : null;
+  const shelters = useApi<SheltersResponse>(open && bad ? "/api/shelters" : null);
   const [targetStop, setTargetStop] = useState<string>("all");
   useEffect(() => setTargetStop("all"), [destination?.id]);
   const destStops = destination?.stops ?? [];
@@ -99,6 +118,11 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
             ))}
           </div>
         )}
+        {bad && (
+          <p className="flex items-center gap-2 rounded-xl bg-bus/10 p-3 text-sm font-semibold text-bus">
+            <span aria-hidden>{bad.icon}</span> {bad.label} – {bad.kind === "heat" ? "hledám spoje s co nejméně chůze po slunci" : "dávám přednost spojům s kratší chůzí a ukazuji budky na nástupištích"}.
+          </p>
+        )}
         {offline && (
           <p className="flex items-center gap-2 rounded-xl bg-card-2 p-3 text-sm text-muted">
             <WifiOff className="h-4 w-4" /> Offline – zobrazuji naposledy stažené spoje.
@@ -130,9 +154,26 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           // co už nestihneš, jde na konec (ztlumeně) – nahoře má být spoj, na který opravdu jdeš
           const walkFor = (c: (typeof data.connections)[number]) => (c.originWalkMin !== undefined ? c.originWalkMin + exitBufferMin : walkMin);
           const ok = (c: (typeof data.connections)[number]) => catchable(catchVerdict(c.legs[0].departure, legDelay(c.legs[0]), walkFor(c), now));
-          const live = data.connections.filter(ok);
+          let live = data.connections.filter(ok);
           const gone = data.connections.filter((c) => !ok(c));
           const best = live.length > 1 ? Math.min(...live.map((x) => x.arrival)) : null;
+          // ve špatném počasí nahoru spoj s nejmenší chůzí (když moc nezdrží)
+          const dry = bad ? leastWalking(live, walkMin) : null;
+          if (dry) live = [...live.filter((c) => c.id === dry.id), ...live.filter((c) => c.id !== dry.id)];
+          const extraFor = (c: Connection) => {
+            if (!bad) return null;
+            const sh = shelterAt(shelters.data?.points, c.legs[0].fromPlatform);
+            return (
+              <>
+                {dry?.id === c.id && (
+                  <span className="chip bg-bus/10 px-2 py-0.5 text-[11px] text-bus">
+                    {bad.icon} o {dry.savedMin} min méně venku{dry.laterMin ? ` · +${dry.laterMin} min` : ""}
+                  </span>
+                )}
+                {sh !== null && <span className={`chip px-2 py-0.5 text-[11px] ${sh ? "bg-ok/10 text-ok" : "bg-card-2 text-muted"}`}>{sh ? "🚏 nástupiště s budkou" : "bez budky"}</span>}
+              </>
+            );
+          };
           return [...live, ...gone].map((c) => (
             <div key={c.id} className={ok(c) ? undefined : "opacity-60"}>
               <ConnectionCard
@@ -143,6 +184,8 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
                 fastest={best !== null && c.arrival === best}
                 target={destination ? { lat: destination.lat, lon: destination.lon, name: destination.placeName } : null}
                 exitBufferMin={exitBufferMin}
+                extra={extraFor(c)}
+                onRide={onRide && ok(c) ? () => onRide(c) : undefined}
               />
             </div>
           ));

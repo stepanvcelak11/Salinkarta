@@ -17,6 +17,8 @@ export interface ReadyCtx {
   variant: MapVariant;
   /** přepne 2D/3D (volitelně rovnou na daný pohled) */
   set3d: (on: boolean, view?: { center: LatLon; bearing?: number; zoom?: number; pitch?: number }) => void;
+  /** kamera jede s vozem ve 3D („Jedu s vozem“); null = přestat */
+  follow: (id: number | null, onEnd?: () => void) => void;
 }
 
 /** Bod na mapě (WC, pítko, parkoviště, vlastní místo…). */
@@ -198,7 +200,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           const live = liveRef.current;
           variantRef.current = variant;
           if (live) liveHandleRef.current = cleanupLive = attachLiveVehicles(map, live === true ? {} : live);
-          cleanupReady = onReadyRef.current?.({ map, lib, variant, set3d: (on, view) => set3dRef.current(on, view) });
+          cleanupReady = onReadyRef.current?.({ map, lib, variant, set3d: (on, view) => set3dRef.current(on, view), follow: (id, onEnd) => followRef.current(id, onEnd) });
           setLoading(false);
           setReady(true);
         });
@@ -256,9 +258,10 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
     if (f) map.flyTo({ center: [f.lon, f.lat], zoom: Math.max(map.getZoom(), 16.5), duration: 900 });
   }, [ready, points, focusId]);
 
-  const set3d = (on: boolean, view?: { center: LatLon; bearing?: number; zoom?: number; pitch?: number }) => {
+  const set3d = (on: boolean, view?: { center: LatLon; bearing?: number; zoom?: number; pitch?: number } | "keep") => {
     const map = mapRef.current;
     if (!map) return;
+    if (!on) liveHandleRef.current?.follow(null);
     setIs3d(on);
     map.setLayoutProperty("budovy-3d", "visibility", on ? "visible" : "none");
     // 3D modely vozů a cestující na zastávkách
@@ -267,7 +270,9 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
       map.dragRotate.enable();
       map.touchZoomRotate.enableRotation();
       map.touchPitch.enable();
-      if (view) map.flyTo({ center: [view.center.lon, view.center.lat], pitch: view.pitch ?? 62, bearing: view.bearing ?? map.getBearing(), zoom: view.zoom ?? 17.6, duration: 1400 });
+      if (view === "keep") {
+        /* kameru řídí sledování vozu */
+      } else if (view) map.flyTo({ center: [view.center.lon, view.center.lat], pitch: view.pitch ?? 62, bearing: view.bearing ?? map.getBearing(), zoom: view.zoom ?? 17.6, duration: 1400 });
       else map.easeTo({ pitch: 58, bearing: map.getBearing() || -18, zoom: Math.max(map.getZoom(), 16), duration: 700 });
     } else {
       map.dragRotate.disable();
@@ -279,6 +284,15 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
 
   const set3dRef = useRef(set3d);
   set3dRef.current = set3d;
+
+  const follow = (id: number | null, onEnd?: () => void) => {
+    const h = liveHandleRef.current;
+    if (!h) return;
+    if (id !== null && !is3d) set3d(true, "keep");
+    h.follow(id, onEnd);
+  };
+  const followRef = useRef(follow);
+  followRef.current = follow;
 
   if (failed) return <p className="rounded-xl bg-card-2 p-3 text-sm text-muted">{failed}</p>;
 

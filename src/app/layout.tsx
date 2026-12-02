@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { APPEARANCE_BOOT } from "@/lib/appearance";
 
 export const metadata: Metadata = {
   title: "BrnoGo – MHD asistent pro Brno",
@@ -29,7 +30,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="cs">
+    <html lang="cs" suppressHydrationWarning>
+      <head>
+        {/* vzhled z nastavení ještě před vykreslením (motiv, barva, písmo) */}
+        <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOT }} />
+      </head>
       <body className="font-sans antialiased">{children}</body>
     </html>
   );

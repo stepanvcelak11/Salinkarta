@@ -2,6 +2,7 @@
 import type { Map as MlMap } from "maplibre-gl";
 import type { Mode, Stop } from "@/lib/types";
 import { PALETTES, FONT, FONT_B, type MapVariant } from "./style";
+import { isDark } from "../appearance";
 
 /**
  * Dlaždice mapy: náš server je čte ze souboru PMTiles AR Geodetu (celé Česko) a posílá
@@ -30,7 +31,7 @@ export function loadMapLib(): Promise<MapLib> {
 }
 
 export function mapVariant(): MapVariant {
-  return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "noc" : "den";
+  return isDark() ? "noc" : "den";
 }
 
 let webglInfo: { ok: boolean; version: string } | null = null;

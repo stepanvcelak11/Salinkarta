@@ -1,8 +1,9 @@
 "use client";
 
-import { ChevronDown, Clock, Footprints, Map as MapIcon, Repeat, Share2 } from "lucide-react";
+import { ChevronDown, Clock, Footprints, Map as MapIcon, Navigation2, Repeat, Share2, Users } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { CROWD_LABEL, estimateCrowd, type CrowdLevel } from "@/lib/crowd";
 import { formatClock, formatIn } from "@/lib/time";
 import type { Connection, LatLon, Leg } from "@/lib/types";
 import { CatchBadge } from "./CatchBadge";
@@ -26,6 +27,24 @@ interface Props {
   target?: (LatLon & { name: string }) | null;
   /** rezerva na cestu z budovy – připočte se k chůzi na jinou výchozí zastávku */
   exitBufferMin?: number;
+  /** „Jedu tímto“ – spustí hlídání cesty */
+  onRide?: () => void;
+  /** doplňující štítky (počasí, budka…) */
+  extra?: ReactNode;
+}
+
+const CROWD_TONE: Record<CrowdLevel, string> = { 1: "text-ok", 2: "text-warn", 3: "text-accent" };
+
+/** Obsazenost vozu (odhad, případně z vlastních hlášení). */
+export function CrowdChip({ line, mode, at }: { line: string; mode: Leg["mode"]; at: number }) {
+  const c = estimateCrowd(line, mode, at);
+  return (
+    <span className={`chip bg-card-2 px-2 py-0.5 text-[11px] ${CROWD_TONE[c.level]}`} title={c.mine ? "podle tvých hlášení" : "odhad podle denní doby a linky"}>
+      <Users className="h-3 w-3" />
+      {CROWD_LABEL[c.level]}
+      <span className="font-normal text-muted">{c.mine ? "· tvoje hlášení" : "· odhad"}</span>
+    </span>
+  );
 }
 
 /** Textové shrnutí spoje pro sdílení. */
@@ -148,7 +167,7 @@ function LiveLine({ vehicle, mode }: { vehicle: NonNullable<Leg["vehicle"]>; mod
 }
 
 /** Jeden spoj: linka, směr, odjezd, přestupy, „Stíhám to?“ a rozbalitelný detail s mapou a sdílením. */
-export function ConnectionCard({ connection, walkMin, now, user, fastest = false, showCatch = true, target = null, exitBufferMin = 0 }: Props) {
+export function ConnectionCard({ connection, walkMin, now, user, fastest = false, showCatch = true, target = null, exitBufferMin = 0, onRide, extra }: Props) {
   const [open, setOpen] = useState(false);
   const [showMap, setShowMap] = useState(false);
   const [shared, setShared] = useState(false);
@@ -203,6 +222,11 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
         </div>
 
         {vehicle && <LiveLine vehicle={vehicle} mode={first.mode} />}
+
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <CrowdChip line={first.line} mode={first.mode} at={first.departure} />
+          {extra}
+        </div>
 
         {/* kde nastoupit a kde vystoupit – název zastávky, ne jen konečná linky */}
         <div className="mt-2.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-0.5 text-[13px]">
@@ -276,6 +300,11 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
           <Share2 className="h-4 w-4" /> {shared ? "Zkopírováno" : "Sdílet"}
         </button>
       </div>
+      {onRide && (
+        <button type="button" onClick={onRide} className="btn-primary mt-2 min-h-10 w-full text-[14px]">
+          <Navigation2 className="h-4 w-4" /> Jedu tímto – hlídej mi to
+        </button>
+      )}
       {showMap && (
         <div className="mt-2 animate-fade-in">
           <RouteMap connection={connection} user={user} target={target} />

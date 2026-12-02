@@ -1,9 +1,9 @@
 "use client";
 
-import { Box, CarFront, CircleParking, LifeBuoy, Map, MoonStar, Settings2, Ticket, TriangleAlert } from "lucide-react";
+import { BarChart3, Box, CarFront, CircleParking, LifeBuoy, Map, MoonStar, Settings2, Ticket, TriangleAlert } from "lucide-react";
 import type { DockItem } from "@/lib/settings";
 
-export type ToolSheet = "parking" | "traffic" | "rescue" | "ticket" | "settings";
+export type ToolSheet = "parking" | "traffic" | "rescue" | "ticket" | "settings" | "stats";
 export type DockTarget = DockItem | "settings";
 
 export const DOCK_META: Record<DockTarget, { label: string; Icon: typeof Ticket; tint: string; hint: string }> = {
@@ -14,7 +14,8 @@ export const DOCK_META: Record<DockTarget, { label: string; Icon: typeof Ticket;
   night: { label: "Noční", Icon: MoonStar, tint: "text-indigo-500 dark:text-indigo-300", hint: "Poslední rozjezd domů" },
   disruptions: { label: "Výluky", Icon: TriangleAlert, tint: "text-amber-500", hint: "Omezení provozu MHD" },
   map: { label: "Mapa", Icon: Map, tint: "text-tram", hint: "Spojení výběrem v mapě" },
-  brno3d: { label: "3D Brno", Icon: Box, tint: "text-sky-500", hint: "Zastávky ve 3D" },
+  brno3d: { label: "3D Brno", Icon: Box, tint: "text-sky-500", hint: "Zastávky a živé vozy ve 3D" },
+  stats: { label: "Moje MHD", Icon: BarChart3, tint: "text-violet-500", hint: "Statistiky mých cest" },
   settings: { label: "Nastavení", Icon: Settings2, tint: "text-muted", hint: "" },
 };
 
