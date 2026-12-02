@@ -214,11 +214,13 @@ function replay(name: string, opts: Partial<MotionOptions>, profiles: Profiles |
     console.log(`zapsáno ${learnOut}: ${Object.keys(all).length} úseků`);
   }
   console.log(`\nměření na posledních ${Math.round((t1 - split) / 60000)} min (data, ze kterých se neučilo):`);
-  const base = replay("jízdní řád (dosavadní)", { useProfiles: false, segmentLearning: false, latency: 0 }, null, split);
+  const base = replay("jízdní řád (dosavadní)", { useProfiles: false, segmentLearning: false, useSchedule: false, latency: 0 }, null, split);
   console.log(`${"jen poslední hlášení (bez animace)".padEnd(34)} ${base.st(base.naive)}`);
-  replay("+ učení za jízdy z jiných vozů", { useProfiles: false, segmentLearning: true, latency: 0 }, null, split);
-  replay("+ naučené tempo úseků", { useProfiles: true, segmentLearning: false, latency: 0 }, profiles, split);
-  replay("naučené tempo + učení za jízdy", { useProfiles: true, segmentLearning: true, latency: 0 }, profiles, split);
+  replay("+ učení za jízdy z jiných vozů", { useProfiles: false, segmentLearning: true, useSchedule: false, latency: 0 }, null, split);
+  replay("+ naučené tempo úseků", { useProfiles: true, segmentLearning: false, useSchedule: false, latency: 0 }, profiles, split);
+  replay("naučené tempo + učení za jízdy", { useProfiles: true, segmentLearning: true, useSchedule: false, latency: 0 }, profiles, split);
+  replay("+ jízdní řád spoje (nečeká/čeká)", { useProfiles: true, segmentLearning: true, useSchedule: true, latency: 0 }, profiles, split);
+  for (const pull of [0.3, 0.6, 1]) replay(`+ dojezd podle řádu, síla ${pull}`, { useProfiles: true, segmentLearning: true, useSchedule: true, schedulePull: pull, latency: 0 }, profiles, split);
   if (process.argv.includes("--variants")) {
     for (const latency of [3, 6, 10]) replay(`  předstih ${latency} s`, { latency }, profiles, split);
     for (const maxAhead of [25, 70]) replay(`  max. dopředu ${maxAhead} s`, { latency: 0, maxAhead }, profiles, split);

@@ -17,6 +17,8 @@ import type { StreamVehicle } from "../liveVehicles";
 export interface Track {
   pts: [number, number][];
   stops: { d: number; t: number; name: string; id?: string }[];
+  /** plánované průjezdy první zastávkou (epoch ms) */
+  at0?: number[];
 }
 
 /** počet dílků úseku mezi zastávkami v naučeném tempu */
@@ -33,14 +35,19 @@ export interface MotionOptions {
   useProfiles: boolean;
   /** učit se za jízdy z ostatních vozů na stejném úseku */
   segmentLearning: boolean;
+  /** jízdní řád konkrétního spoje: vůz jedoucí napřed na zastávce počká na plánovaný odjezd */
+  useSchedule: boolean;
+  /** jak silně se rychlost přizpůsobí, aby vůz dorazil na další zastávku podle řádu + zpoždění (0–1) */
+  schedulePull: number;
 }
 
-export const DEFAULT_MOTION: MotionOptions = { dwell: 18, latency: 6, maxAhead: 30, useProfiles: true, segmentLearning: true };
+export const DEFAULT_MOTION: MotionOptions = { dwell: 18, latency: 6, maxAhead: 30, useProfiles: true, segmentLearning: true, useSchedule: true, schedulePull: 0 };
 
 /** naučené tempo: segKey → sekundy strávené v každém z BINS dílků úseku */
 export type Profiles = Record<string, number[]>;
 
 interface PreparedTrack {
+  at0: number[];
   xy: [number, number][];
   cum: number[];
   stops: { d: number; t: number; id: string }[];
@@ -77,7 +84,7 @@ export function prepare(t: Track): PreparedTrack | null {
   const xy = t.pts.map(([la, lo]) => [(lo - lon0) * kx, (la - lat0) * M] as [number, number]);
   const cum = [0];
   for (let i = 1; i < xy.length; i++) cum.push(cum[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
-  return { xy, cum, stops: t.stops.map((s) => ({ d: s.d, t: s.t, id: s.id ?? s.name })), lat0, lon0, kx };
+  return { at0: t.at0 ?? [], xy, cum, stops: t.stops.map((s) => ({ d: s.d, t: s.t, id: s.id ?? s.name })), lat0, lon0, kx };
 }
 
 function request(key: string) {
@@ -152,7 +159,7 @@ function paceOf(t: PreparedTrack, k: number, o: MotionOptions, profiles: Profile
 }
 
 /** Kde bude vůz za dt sekund od bodu s (tempo úseků, násobič rychlosti, zpomalení v kolonách). */
-function advance(t: PreparedTrack, s: number, dt: number, speed: (k: number, d: number) => number, o: MotionOptions, profiles: Profiles | null): number {
+function advance(t: PreparedTrack, s: number, dt: number, speed: (k: number, d: number) => number, o: MotionOptions, profiles: Profiles | null, sched?: { clock: number; depAt: (k: number) => number | null }): number {
   let time = dt;
   const end = t.cum[t.cum.length - 1];
   let k = 0;
@@ -170,9 +177,51 @@ function advance(t: PreparedTrack, s: number, dt: number, speed: (k: number, d: 
     if (need >= time) return s + time / secPerM;
     time -= need;
     s = binEnd + 0.01;
-    if (bin === BINS - 1) k++;
+    if (bin === BINS - 1) {
+      k++;
+      // na zastávce: dřív než podle jízdního řádu (+ hlášené zpoždění) vůz neodjede
+      const dep = sched?.depAt(k);
+      if (dep !== null && dep !== undefined) {
+        const clock = sched!.clock + (dt - time) * 1000;
+        const wait = (dep - clock) / 1000;
+        if (wait > 0) {
+          if (wait >= time) return s;
+          time -= wait;
+        }
+      }
+    }
   }
   return Math.min(s, end);
+}
+
+/** čas (s) podle tempa úseků z bodu s do bodu d */
+function timeTo(t: PreparedTrack, s: number, d: number, o: MotionOptions, profiles: Profiles | null): number {
+  let lo = 0, hi = 600;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    if (advance(t, s, mid, () => 1, o, profiles) >= d - 1) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+/**
+ * Který spoj vůz jede: plánovaný čas v místě, kde vůz je (+ hlášené zpoždění), má odpovídat
+ * času hlášení. Mezi zastávkami se plánovaný čas interpoluje podle vzdálenosti.
+ */
+function pickTrip(t: PreparedTrack, s: number, at: number, delayMin: number): number | null {
+  if (!t.at0.length) return null;
+  let k = 0;
+  while (k < t.stops.length - 2 && t.stops[k + 1].d <= s) k++;
+  const a = t.stops[k], b = t.stops[k + 1] ?? a;
+  const u = b.d > a.d ? Math.max(0, Math.min(1, (s - a.d) / (b.d - a.d))) : 0;
+  const rel = (a.t + u * (b.t - a.t)) * 60_000 + delayMin * 60_000;
+  let best: number | null = null, bd = Infinity;
+  for (const x of t.at0) {
+    const d = Math.abs(x + rel - at);
+    if (d < bd) (bd = d), (best = x);
+  }
+  return bd <= 4 * 60_000 ? best : null;
 }
 
 // ---- stav vozů ---------------------------------------------------------------------------
@@ -189,6 +238,10 @@ interface Motion {
   stillSince: number | null;
   /** poměr skutečné / očekávané rychlosti tohoto vozu */
   factor: number;
+  /** plánovaný průjezd první zastávkou trasy u spoje, který vůz jede (epoch ms) */
+  trip: number | null;
+  /** násobič rychlosti, aby vůz stihl příští zastávku podle řádu + zpoždění */
+  pull: number;
   lastLat: number;
   lastLon: number;
 }
@@ -241,7 +294,7 @@ export class MotionModel {
   private speedFn(st: Motion, t: PreparedTrack, now: number) {
     const jams = st.key ? this.jamRanges(st.key, t, st.v.mode) : [];
     return (k: number, s: number) => {
-      let f = st.factor;
+      let f = st.factor * st.pull;
       if (this.o.segmentLearning) {
         const a = t.stops[k], b = t.stops[k + 1];
         const live = a && b ? this.seg.get(segKeyOf(a.id, b.id)) : undefined;
@@ -262,7 +315,7 @@ export class MotionModel {
       if (key) request(key);
       let st = this.m.get(v.id);
       if (!st) {
-        st = { v, key, lat: v.lat, lon: v.lon, bearing: v.bearing, s: null, obsS: null, obsAt: now, stillSince: null, factor: 1, lastLat: v.lat, lastLon: v.lon };
+        st = { v, key, lat: v.lat, lon: v.lon, bearing: v.bearing, s: null, obsS: null, obsAt: now, stillSince: null, factor: 1, trip: null, pull: 1, lastLat: v.lat, lastLon: v.lon };
         this.m.set(v.id, st);
       }
       const moved = st.lastLat !== v.lat || st.lastLon !== v.lon;
@@ -301,6 +354,19 @@ export class MotionModel {
             }
             st.obsS = p.s;
             if (st.s === null) st.s = p.s;
+            if (this.o.useSchedule) st.trip = pickTrip(t, p.s, now - this.o.latency * 1000, v.delayMin);
+            st.pull = 1;
+            if (this.o.schedulePull > 0 && st.trip !== null) {
+              // za jak dlouho má být vůz podle řádu (+ zpoždění) na příští zastávce vs. podle tempa
+              let k = 0;
+              while (k < t.stops.length - 2 && t.stops[k + 1].d <= p.s) k++;
+              const nxt = t.stops[k + 1];
+              if (nxt) {
+                const due = (st.trip + (nxt.t * 60 + v.delayMin * 60) * 1000 - (now - this.o.latency * 1000)) / 1000;
+                const byPace = timeTo(t, p.s, nxt.d, this.o, this.profiles);
+                if (due > 15 && byPace > 5) st.pull = Math.max(0.6, Math.min(1.5, byPace / due)) ** this.o.schedulePull;
+              }
+            }
           } else st.obsS = null;
         }
         st.obsAt = now - this.o.latency * 1000;
@@ -323,7 +389,12 @@ export class MotionModel {
         const age = Math.min(this.o.maxAhead, (now - st.obsAt) / 1000);
         // poloha se nezměnila déle než půl minuty → vůz opravdu stojí (konečná, kolona)
         const still = st.stillSince ? (now - st.stillSince) / 1000 : 0;
-        const target = still > 30 ? st.obsS : advance(t, st.obsS, age, this.speedFn(st, t, now), this.o, this.profiles);
+        const trip = st.trip;
+        const sched =
+          this.o.useSchedule && trip !== null
+            ? { clock: st.obsAt, depAt: (k: number) => (t.stops[k] ? trip + (t.stops[k].t * 60 + st.v.delayMin * 60 - 15) * 1000 : null) }
+            : undefined;
+        const target = still > 30 ? st.obsS : advance(t, st.obsS, age, this.speedFn(st, t, now), this.o, this.profiles, sched);
         const diff = target - st.s;
         // dopředu plynule; dozadu jen při velké chybě (jinak vůz počká, až ho realita dožene)
         if (diff > 0) st.s += Math.min(diff, Math.max(diff * k, 0));
