@@ -1,6 +1,6 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
+import { Monitor, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { formatClock, formatIn } from "@/lib/time";
@@ -12,7 +12,7 @@ import { SourceNote } from "../SourceNote";
 const collator = new Intl.Collator("cs", { numeric: true });
 
 /** Odjezdová tabule: všechny nejbližší odjezdy z vybrané zastávky. */
-export function DeparturesSheet({ open, onClose, stop, now }: { open: boolean; onClose: () => void; stop: Stop | null; now: number }) {
+export function DeparturesSheet({ open, onClose, stop, now, onBoard }: { open: boolean; onClose: () => void; stop: Stop | null; now: number; onBoard?: () => void }) {
   const [line, setLine] = useState<string>("all");
   useEffect(() => setLine("all"), [stop?.id]);
   const { data, error, loading, reload } = useApi<DeparturesResponse>(open && stop ? `/api/departures?stop=${encodeURIComponent(stop.id)}&limit=60&horizon=120` : null, 60_000);
@@ -28,9 +28,16 @@ export function DeparturesSheet({ open, onClose, stop, now }: { open: boolean; o
       title={stop ? `Odjezdy · ${stop.name}` : "Odjezdy"}
       subtitle="Podle jízdního řádu na nejbližší 2 hodiny"
       footer={
-        <button type="button" className="btn-soft w-full" onClick={reload} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Obnovit
-        </button>
+        <div className="flex gap-2">
+          <button type="button" className="btn-soft flex-1" onClick={reload} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Obnovit
+          </button>
+          {onBoard && stop && (
+            <button type="button" className="btn-soft flex-1" onClick={onBoard}>
+              <Monitor className="h-4 w-4" /> Tabule přes celou obrazovku
+            </button>
+          )}
+        </div>
       }
     >
       {lines.length > 1 && (

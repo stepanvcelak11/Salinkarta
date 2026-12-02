@@ -23,7 +23,7 @@ export const DOCK_META: Record<DockTarget, { label: string; Icon: typeof Ticket;
 export function BottomBar({ items, onOpen }: { items: DockItem[]; onOpen: (s: DockTarget) => void }) {
   const all: DockTarget[] = [...items, "settings"];
   return (
-    <nav className="dock fixed inset-x-0 z-40 mx-auto w-[calc(100%-1.5rem)] max-w-md" aria-label="Rychlé nástroje">
+    <nav className="dock fixed inset-x-0 z-40 mx-auto w-[calc(100%-1.5rem)] max-w-md lg:left-3 lg:right-auto lg:mx-0 lg:w-[calc(min(36rem,46vw)-1.5rem)] lg:max-w-none" aria-label="Rychlé nástroje">
       <ul className="grid rounded-2xl border border-line/70 bg-card/90 p-1 shadow-dock backdrop-blur-xl" style={{ gridTemplateColumns: `repeat(${all.length}, minmax(0, 1fr))` }}>
         {all.map((id) => {
           const { label, Icon, tint } = DOCK_META[id];

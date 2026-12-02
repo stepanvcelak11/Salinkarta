@@ -8,7 +8,7 @@ import { useNow } from "@/hooks/useNow";
 import { useMyPlaces } from "@/hooks/useMyPlaces";
 import { useSettings } from "@/hooks/useSettings";
 import { decodePlaces } from "@/lib/share";
-import type { Amenity, LatLon } from "@/lib/types";
+import type { Amenity, LatLon, Stop } from "@/lib/types";
 import { stopChances } from "@/lib/gpsAverage";
 import type { PlatformsResponse } from "@/app/api/platforms/route";
 import { haversine, walkMinutes } from "@/lib/geo";
@@ -20,6 +20,7 @@ import { logPick, smartOrder } from "@/lib/habits";
 import { applyAppearance } from "@/lib/appearance";
 import { decodeBackup } from "@/lib/backup";
 import { useTrip } from "@/hooks/useTrip";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { prefetchOffline, prefetchTiles } from "@/lib/offline/timetable";
 import { rememberedWalk } from "@/lib/walkMemory";
 import { setStopNames } from "@/lib/stopNames";
@@ -50,7 +51,11 @@ import { TicketSheet } from "./sheets/TicketSheet";
 import { StatsSheet } from "./sheets/StatsSheet";
 import { HomeStatsCard } from "./HomeStatsCard";
 import { Onboarding } from "./Onboarding";
+import { DepartureBoard } from "./DepartureBoard";
+import dynamic from "next/dynamic";
 import { TripBanner, TripSheet } from "./sheets/TripSheet";
+
+const HomeMap = dynamic(() => import("./HomeMap").then((m) => m.HomeMap), { ssr: false, loading: () => <div className="h-full w-full animate-pulse bg-card-2" /> });
 
 type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "brno3d" | "departures" | "import" | "trip" | null;
 
@@ -77,9 +82,22 @@ export function BrnoGoApp() {
   const [connectionLines, setConnectionLines] = useState<string[]>([]);
   const [online, setOnline] = useState(true);
   const [settingsFocus, setSettingsFocus] = useState<string | null>(null);
+  const [board, setBoard] = useState<Stop | null>(null);
+  // tablet / počítač: karty vlevo, mapa vpravo; v telefonu mapa jen v rozložení „Mapa“
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const mapHome = wide || settings.layout === "map";
 
   const stops = useMemo(() => stopsApi.data?.stops ?? [], [stopsApi.data]);
   useEffect(() => setStopNames(stops), [stops]);
+  // odjezdová tabule z odkazu (?tabule=zastávka) – např. tablet na zdi
+  const boardLink = useRef(false);
+  useEffect(() => {
+    if (boardLink.current || !stops.length) return;
+    boardLink.current = true;
+    const id = new URLSearchParams(window.location.search).get("tabule");
+    const st = id ? stops.find((x) => x.id === id) : null;
+    if (st) setBoard(st);
+  }, [stops]);
   const lineModes = stopsApi.data?.lineModes ?? {};
   const manualStopId = sessionStopId ?? settings.manualStopId;
   const manualStop = manualStopId ? (stops.find((s) => s.id === manualStopId) ?? null) : null;
@@ -286,9 +304,42 @@ export function BrnoGoApp() {
   return (
     <MapPrefsContext.Provider value={mapPrefs}>
     {splash}
-    {!settings.onboarded && <Onboarding settings={settings} stops={stops} position={location.position} onDone={save} />}
-    <div className="mx-auto min-h-dvh max-w-xl pb-32">
+    {!settings.onboarded && !board && <Onboarding settings={settings} stops={stops} position={location.position} onDone={save} />}
+    <div className={wide ? "flex" : ""}>
+    {mapHome && (
+      <div className={wide ? "sticky top-0 order-2 h-dvh min-w-0 flex-1" : "fixed inset-x-0 top-0 z-0 h-[62dvh]"}>
+        <HomeMap
+          className="h-full"
+          center={position ?? selected?.stop ?? { lat: 49.1951, lon: 16.6068 }}
+          user={location.position}
+          stops={stops}
+          destinations={settings.destinations}
+          stop={selected?.stop ?? null}
+          onDestination={(d) => {
+            logPick(d.id);
+            setDestination(d);
+            setSheet("connections");
+          }}
+        />
+        {!wide && !online && <span className="absolute left-2 top-2 z-10 rounded-full bg-warn px-2.5 py-1 text-xs font-bold text-white shadow-card">Offline</span>}
+      </div>
+    )}
+    <div
+      className={`min-h-dvh pb-32 ${
+        wide ? "order-1 w-[min(36rem,46vw)] shrink-0 border-r border-line/60" : mapHome ? "relative z-10 mx-auto mt-[46dvh] max-w-xl rounded-t-3xl bg-bg shadow-sheet" : "mx-auto max-w-xl"
+      }`}
+    >
       <ServiceWorkerRegister />
+      {!wide && mapHome && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: window.scrollY > 40 ? 0 : window.innerHeight * 0.42, behavior: "smooth" })}
+          className="flex w-full justify-center rounded-t-3xl bg-bg pb-1 pt-2.5"
+          aria-label="Přepnout mezi mapou a kartami"
+        >
+          <span className="h-1.5 w-10 rounded-full bg-line" />
+        </button>
+      )}
       <header className="sticky top-0 z-30 border-b border-line/50 bg-bg pt-safe">
         {/* jen počasí (bez pozdravu a hodin – čas ukazuje telefon) */}
         <div className="flex items-center gap-2 px-4 pb-2.5 pt-2.5">
@@ -478,7 +529,17 @@ export function BrnoGoApp() {
       <ParkingSheet open={sheet === "parking"} onClose={closeSheet} position={position} now={now} />
       <RescueSheet open={sheet === "rescue"} onClose={closeSheet} position={position} stops={stops} walkSpeedKmh={settings.walkSpeedKmh} detour={settings.detour} mine={mine} />
       <TrafficSheet open={sheet === "traffic"} onClose={closeSheet} position={position} now={now} />
-      <DeparturesSheet open={sheet === "departures"} onClose={closeSheet} stop={selected?.stop ?? null} now={now} />
+      <DeparturesSheet
+        open={sheet === "departures"}
+        onClose={closeSheet}
+        stop={selected?.stop ?? null}
+        now={now}
+        onBoard={() => {
+          setBoard(selected?.stop ?? null);
+          closeSheet();
+        }}
+      />
+      {board && <DepartureBoard stop={board} onClose={() => setBoard(null)} />}
       <Brno3DSheet open={sheet === "brno3d"} onClose={closeSheet} stops={stops} start={selected?.stop ?? null} user={location.position} />
       <SearchSheet
         open={sheet === "search" || sheet === "searchMap"}
@@ -567,6 +628,7 @@ export function BrnoGoApp() {
           closeSheet();
         }}
       />
+    </div>
     </div>
     </MapPrefsContext.Provider>
   );
