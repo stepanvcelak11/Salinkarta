@@ -6,7 +6,13 @@ import { MODE_COLOR, NIGHT_COLOR, pillElement } from "@/lib/map/runtime";
 import { PALETTES } from "@/lib/map/style";
 import type { Connection, LatLon } from "@/lib/types";
 import { useMapPrefs } from "./MapPrefs";
-import { VectorMap } from "./VectorMap";
+import { useRef } from "react";
+import { Navigation } from "lucide-react";
+import { VectorMap, type ReadyCtx } from "./VectorMap";
+
+const distM = (a: LatLon, b: LatLon) => Math.hypot((a.lon - b.lon) * 111_320 * Math.cos((a.lat * Math.PI) / 180), (a.lat - b.lat) * 111_320);
+/** azimut z a do b ve stupních (0 = sever) */
+const bearingDeg = (a: LatLon, b: LatLon) => (Math.atan2((b.lon - a.lon) * Math.cos((a.lat * Math.PI) / 180), b.lat - a.lat) * 180) / Math.PI;
 
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("cs-CZ", { timeZone: "Europe/Prague", hour: "numeric", minute: "2-digit" });
 
@@ -19,7 +25,18 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
   if (user && firstPath?.length) pts.push(user);
   if (target && lastPath?.length) pts.push(target);
   const live = useMapPrefs().liveVehicles;
+  const ctxRef = useRef<ReadyCtx | null>(null);
+  const first = connection.legs[0];
+  const boardAt: LatLon | null = first.fromPlatform ?? firstPath?.[0] ?? null;
   if (!pts.length) return null;
+
+  /** pohled ve 3D na nástupiště: kamera za tebou, díváš se k nástupišti (nebo podél ulice) */
+  const platform3d = () => {
+    const ctx = ctxRef.current;
+    if (!ctx || !boardAt) return;
+    const from = user && distM(user, boardAt) > 25 ? user : firstPath?.[1] ? { lat: 2 * boardAt.lat - firstPath[1].lat, lon: 2 * boardAt.lon - firstPath[1].lon } : null;
+    ctx.set3d(true, { center: boardAt, bearing: from ? bearingDeg(from, boardAt) : undefined, zoom: 18, pitch: 64 });
+  };
 
   return (
     <VectorMap
@@ -34,7 +51,18 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
       linesOpacity={0.3}
       liveVehicles={live && { lines: [...new Set(connection.legs.map((l) => l.line))], highlightId: connection.legs.find((l) => l.vehicle)?.vehicle?.id ?? null, minzoom: 10 }}
       label="Mapa trasy spoje"
-      onReady={({ map, lib, variant }) => {
+      onReady={(ctx) => {
+        const { map, lib, variant } = ctx;
+        ctxRef.current = ctx;
+        // „maják“ na nástupišti – sloupek, který je vidět i mezi domy ve 3D
+        if (boardAt) {
+          const kx = 111_320 * Math.cos((boardAt.lat * Math.PI) / 180);
+          const r = 1.6;
+          const dLat = r / 111_320, dLon = r / kx;
+          const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([a, b]) => [boardAt.lon + a * dLon, boardAt.lat + b * dLat]);
+          map.addSource("majak", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } } });
+          map.addLayer({ id: "majak", type: "fill-extrusion", source: "majak", minzoom: 15, paint: { "fill-extrusion-color": first.night ? NIGHT_COLOR : MODE_COLOR[first.mode], "fill-extrusion-height": 14, "fill-extrusion-opacity": 0.85 } });
+        }
         const halo = PALETTES[variant].textHalo;
         const walks: GeoJSON.Feature[] = [];
         const rides: GeoJSON.Feature[] = [];
@@ -100,9 +128,16 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
         }
         return () => {
           alive = false;
+          ctxRef.current = null;
           markers.forEach((m) => m.remove());
         };
       }}
-    />
+    >
+      {boardAt && (
+        <button type="button" onClick={platform3d} className="absolute left-2 top-2 z-10 flex items-center gap-1 rounded-full bg-card px-2.5 py-1.5 text-xs font-bold shadow-card">
+          <Navigation className="h-3.5 w-3.5 text-accent" /> Nástupiště ve 3D
+        </button>
+      )}
+    </VectorMap>
   );
 }
