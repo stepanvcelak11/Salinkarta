@@ -62,8 +62,9 @@ export function NightSheet({ open, onClose, home, position, stopId, now, walkSpe
   const url =
     open && home && position
       ? `/api/night?${new URLSearchParams({
-          lat: String(position.lat),
-          lon: String(position.lon),
+          // poloha zaokrouhlená na ~50 m, ať se dotaz neopakuje při každém drobném pohybu GPS
+          lat: (Math.round(position.lat * 2000) / 2000).toFixed(4),
+          lon: (Math.round(position.lon * 2000) / 2000).toFixed(4),
           homeLat: String(home.lat),
           homeLon: String(home.lon),
           speed: String(walkSpeedKmh),
@@ -71,7 +72,7 @@ export function NightSheet({ open, onClose, home, position, stopId, now, walkSpe
           ...(stopId ? { from: stopId } : {}),
         })}`
       : null;
-  const { data, error, loading, reload } = useApi<NightResponse>(url, 60_000);
+  const { data, error, loading, reload } = useApi<NightResponse>(url, 60_000, `${home?.id}|${home?.lat}|${home?.lon}`);
   const options = (data?.options ?? []).filter((o) => o.leaveBy >= now - 30_000);
   const best = options[0];
 

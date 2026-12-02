@@ -52,7 +52,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           ...(user ? { fromLat: user.lat.toFixed(4), fromLon: user.lon.toFixed(4) } : {}),
         })}`
       : null;
-  const { data, error, loading, offline, reload } = useApi<ConnectionsResponse>(url, 60_000);
+  const { data, error, loading, offline, reload } = useApi<ConnectionsResponse>(url, 60_000, `${stop?.id}|${destination?.id}|${targetStop}|${style}`);
 
   useEffect(() => {
     const lines = data?.connections.flatMap((c) => c.legs.map((l) => l.line)) ?? [];
