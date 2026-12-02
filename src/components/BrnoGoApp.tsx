@@ -92,6 +92,49 @@ export function BrnoGoApp() {
   // tablet / počítač: karty vlevo, mapa vpravo; v telefonu mapa jen v rozložení „Mapa“
   const wide = useMediaQuery("(min-width: 1024px)");
   const mapHome = wide || settings.layout === "map";
+  // panel přes mapu jde stáhnout dolů – víc mapy, nahoře zůstane jen kousek
+  const [lowPanel, setLowPanel] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const sheetMode = mapHome && !wide;
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!sheetMode || !el) return;
+    let y0: number | null = null;
+    let dy = 0;
+    const low = () => el.dataset.low === "1";
+    const start = (e: TouchEvent) => {
+      // táhnout jde jen, když je panel odscrollovaný úplně nahoru
+      y0 = window.scrollY <= 2 ? e.touches[0].clientY : null;
+      dy = 0;
+    };
+    const move = (e: TouchEvent) => {
+      if (y0 === null) return;
+      dy = e.touches[0].clientY - y0;
+      const pull = low() ? Math.min(0, dy) : Math.max(0, dy);
+      if (pull === 0) return;
+      e.preventDefault();
+      el.style.transition = "none";
+      el.style.transform = `translateY(${pull}px)`;
+    };
+    const end = () => {
+      if (y0 === null) return;
+      y0 = null;
+      el.style.transition = "";
+      el.style.transform = "";
+      if (!low() && dy > 60) setLowPanel(true);
+      else if (low() && dy < -40) setLowPanel(false);
+    };
+    el.addEventListener("touchstart", start, { passive: true });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end);
+    el.addEventListener("touchcancel", end);
+    return () => {
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", move);
+      el.removeEventListener("touchend", end);
+      el.removeEventListener("touchcancel", end);
+    };
+  }, [sheetMode, loaded]);
   // s mapou nahoře: nejdřív zastávka a moje cíle, pod nimi hledání a úplně dole mimořádnosti
   const homeBlocks = mapHome
     ? [...settings.home.blocks.filter((b) => b !== "search" && b !== "alerts"), ...(["search", "alerts"] as const).filter((b) => settings.home.blocks.includes(b))]
@@ -317,7 +360,7 @@ export function BrnoGoApp() {
     {!settings.onboarded && !board && <Onboarding settings={settings} stops={stops} position={location.position} onDone={save} />}
     <div className={wide ? "flex" : ""}>
     {mapHome && (
-      <div className={wide ? "sticky top-0 order-2 h-dvh min-w-0 flex-1" : "fixed inset-x-0 top-0 z-0 h-[62dvh] touch-none"}>
+      <div className={wide ? "sticky top-0 order-2 h-dvh min-w-0 flex-1" : `fixed inset-x-0 top-0 z-0 touch-none transition-[height] duration-300 ${lowPanel ? "h-dvh" : "h-[62dvh]"}`}>
         <HomeMap
           className="h-full"
           center={position ?? selected?.stop ?? { lat: 49.1951, lon: 16.6068 }}
@@ -335,13 +378,13 @@ export function BrnoGoApp() {
             setSheet("search");
           }}
           top={
-            <div className="flex items-center gap-1.5 rounded-full bg-card/95 py-1 pl-1 pr-1 shadow-card backdrop-blur [&_.chip]:py-1">
+            <div className="flex w-fit max-w-full items-center gap-1.5 rounded-full bg-card/95 p-1 shadow-card backdrop-blur [&_.chip]:py-1">
               {!online && (
                 <span className="flex shrink-0 items-center gap-1 rounded-full bg-warn px-2.5 py-1 text-xs font-bold text-white">
                   <WifiOff className="h-3.5 w-3.5" /> Offline
                 </span>
               )}
-              <div className="min-w-0 flex-1 px-1">
+              <div className="min-w-0">
                 <WeatherBar weather={weatherApi.data} error={weatherApi.error} loading={weatherApi.loading} />
               </div>
             </div>
@@ -350,17 +393,26 @@ export function BrnoGoApp() {
       </div>
     )}
     <div
+      ref={panelRef}
+      data-low={sheetMode && lowPanel ? "1" : "0"}
       className={`min-h-dvh pb-32 ${
-        wide ? "order-1 w-[min(36rem,46vw)] shrink-0 border-r border-line/60" : mapHome ? "relative z-10 mx-auto mt-[46dvh] max-w-xl rounded-t-3xl bg-bg shadow-sheet" : "mx-auto max-w-xl"
+        wide
+          ? "order-1 w-[min(36rem,46vw)] shrink-0 border-r border-line/60"
+          : mapHome
+            ? `relative z-10 mx-auto max-w-xl rounded-t-3xl bg-bg shadow-sheet transition-[margin,transform] duration-300 ${lowPanel ? "mt-[calc(100dvh-11.5rem)]" : "mt-[46dvh]"}`
+            : "mx-auto max-w-xl"
       }`}
     >
       <ServiceWorkerRegister />
       {!wide && mapHome && (
         <button
           type="button"
-          onClick={() => window.scrollTo({ top: window.scrollY > 40 ? 0 : window.innerHeight * 0.42, behavior: "smooth" })}
+          onClick={() => {
+            if (lowPanel) return setLowPanel(false);
+            window.scrollTo({ top: window.scrollY > 40 ? 0 : window.innerHeight * 0.42, behavior: "smooth" });
+          }}
           className="flex w-full justify-center rounded-t-3xl bg-bg pb-1 pt-2.5"
-          aria-label="Přepnout mezi mapou a kartami"
+          aria-label={lowPanel ? "Vytáhnout panel nahoru" : "Přepnout mezi mapou a kartami (stažením dolů ukážeš víc mapy)"}
         >
           <span className="h-1.5 w-10 rounded-full bg-line" />
         </button>
