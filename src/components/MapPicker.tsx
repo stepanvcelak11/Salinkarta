@@ -53,9 +53,15 @@ export function MapPicker({ initial, position, onPick, onCancel, stops, confirmT
     const origin = position ?? center;
     setReach("loading");
     try {
-      const r = await fetch(`/api/reach?${new URLSearchParams({ lat: origin.lat.toFixed(5), lon: origin.lon.toFixed(5), speed: String(prefs.walkSpeedKmh), detour: String(prefs.detour) })}`);
-      if (!r.ok) throw new Error();
-      const data = (await r.json()) as ReachData;
+      const url = `/api/reach?${new URLSearchParams({ lat: origin.lat.toFixed(5), lon: origin.lon.toFixed(5), speed: String(prefs.walkSpeedKmh), detour: String(prefs.detour) })}`;
+      // bez signálu spočítá dojezdovou mapu telefon z uloženého jízdního řádu
+      const fromPhone = () => import("@/lib/offline/timetable").then((m) => m.offlineAnswer(url) as Promise<ReachData | null>);
+      let data: ReachData | null = navigator.onLine === false ? await fromPhone() : null;
+      if (!data) {
+        const r = await fetch(url).catch(() => null);
+        data = r?.ok && r.headers.get("X-BrnoGo-Offline") !== "1" ? ((await r.json()) as ReachData) : await fromPhone();
+      }
+      if (!data) throw new Error();
       if (!mapRef.current) return;
       showReach(mapRef.current, data, origin, mapVariant());
       mapRef.current.easeTo({ center: [origin.lon, origin.lat], zoom: 12, duration: 500 });

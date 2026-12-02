@@ -1,9 +1,10 @@
 "use client";
 
-import { BellRing, Check, Copy, Plus, QrCode, ScanLine, Share2, Smartphone, X } from "lucide-react";
+import { BellRing, Check, Copy, Download, Plus, QrCode, ScanLine, Share2, Smartphone, X } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { backupUrl, decodeBackup, encodeBackup, extractBackup } from "@/lib/backup";
+import { offlineInfo, prefetchOffline, prefetchTiles, type OfflineInfo } from "@/lib/offline/timetable";
 import { askNotify, notifyPermission, type NotifyPermission } from "@/lib/notify";
 import { ACCENT_RGB, ACCENTS, type Destination, type Settings } from "@/lib/settings";
 import type { Amenity } from "@/lib/types";
@@ -250,6 +251,36 @@ export function BackupPanel({ settings, places, onImport }: { settings: Settings
         </div>
       )}
       {mode === "scan" && <ScanView accept={accept} title="Namiř na QR kód z druhého telefonu" />}
+    </div>
+  );
+}
+
+/** Stav offline jízdního řádu v telefonu + ruční stažení. */
+export function OfflineStatus() {
+  const [info, setInfo] = useState<OfflineInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setInfo(offlineInfo()), []);
+  const download = async () => {
+    setBusy(true);
+    setFailed(false);
+    const ok = await prefetchOffline(true);
+    // podklad mapy Brna dostahuje na pozadí
+    if (ok) void prefetchTiles([], true);
+    setBusy(false);
+    setFailed(!ok);
+    setInfo(offlineInfo());
+  };
+  return (
+    <div className="mt-2 space-y-1.5">
+      <p>
+        <b className="text-ink">Offline jízdní řád:</b>{" "}
+        {info ? `uložený v telefonu (${info.stops} zastávek, ${info.patterns} tras, data z ${new Date(info.generatedAt).toLocaleDateString("cs-CZ")}). Bez signálu funguje hledání spojů, odjezdy, noční rozjezd, dojezdová mapa a vozy jezdí podle jízdního řádu (bez zpoždění).` : "zatím nestažený."}
+      </p>
+      <button type="button" className="btn-soft min-h-8 w-full text-xs" onClick={download} disabled={busy}>
+        <Download className={`h-3.5 w-3.5 ${busy ? "animate-bounce" : ""}`} /> {busy ? "Stahuji…" : info ? "Aktualizovat jízdní řád" : "Stáhnout jízdní řád do telefonu"}
+      </button>
+      {failed && <p className="text-accent">Stažení se nepovedlo – zkus to s připojením k internetu.</p>}
     </div>
   );
 }

@@ -101,7 +101,7 @@ const TYPES: Record<string, Omit<Spec, "type">> = {
 };
 
 function typeOf(f: MotionFrame): string {
-  const id = f.id, lf = f.v.lowFloor;
+  const id = f.v.fleet ?? f.id, lf = f.v.lowFloor;
   if (f.v.mode === "tram") {
     if (id >= 1901 && id <= 1999) return "13T";
     if (id >= 1755 && id <= 1800) return "45T";

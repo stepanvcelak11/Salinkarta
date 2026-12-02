@@ -20,6 +20,7 @@ import { logPick, smartOrder } from "@/lib/habits";
 import { applyAppearance } from "@/lib/appearance";
 import { decodeBackup } from "@/lib/backup";
 import { useTrip } from "@/hooks/useTrip";
+import { prefetchOffline, prefetchTiles } from "@/lib/offline/timetable";
 import type { DisruptionsResponse, StopsResponse, Weather } from "@/lib/types";
 import { BottomBar, type ToolSheet } from "./BottomBar";
 import { MapPrefsContext } from "./MapPrefs";
@@ -144,6 +145,31 @@ export function BrnoGoApp() {
     if (jet || code) window.history.replaceState(null, "", url.toString());
   }, [loaded, settings.destinations, save, mine]);
 
+  // jízdní řád do telefonu (na pozadí, když je signál) – hledání spojů pak jde i offline
+  useEffect(() => {
+    if (!loaded) return;
+    const t = window.setTimeout(() => {
+      if (navigator.onLine === false) return;
+      void prefetchOffline().then(() => prefetchTiles([...(location.position ? [location.position] : []), ...settings.destinations]));
+      // kód map a 3D si stáhni dopředu (service worker ho uloží) – bez signálu by mapa nešla otevřít
+      void Promise.all([
+        import("./RouteMap"),
+        import("./VectorMap"),
+        import("./MapPicker"),
+        import("./PlatformMap"),
+        import("./Map3D"),
+        import("@/lib/map/vehicles3d"),
+        import("@/lib/offline/scheduleVehicles"),
+        import("@/lib/map/runtime").then((m) => m.loadMapLib()),
+        fetch("/map/linky.json"),
+        fetch("/map/pohyb.json"),
+      ]).catch(() => {});
+    }, 6000);
+    return () => window.clearTimeout(t);
+    // jednou po startu (poloha a cíle z té chvíle stačí)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+
   // GPS zamítnuta a není ručně vybraná zastávka → okamžitě nabídnout výběr
   const prompted = useRef(false);
   useEffect(() => {
@@ -261,7 +287,7 @@ export function BrnoGoApp() {
         <div className="flex items-center gap-2 px-4 pb-2.5 pt-2.5">
           {!online && (
             <span className="flex shrink-0 items-center gap-1 rounded-full bg-warn/15 px-2.5 py-1 text-xs font-bold text-warn">
-              <WifiOff className="h-3.5 w-3.5" /> Offline
+              <WifiOff className="h-3.5 w-3.5" /> Offline · jízdní řád v telefonu
             </span>
           )}
           <div className="min-w-0 flex-1">

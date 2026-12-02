@@ -1,0 +1,153 @@
+/**
+ * Dotazy nad jízdním řádem (spoje, odjezdy, noční rozjezd) – stejný kód běží na serveru
+ * i v telefonu bez signálu (offline jízdní řád). Bez živých zpoždění: ta doplní jen server.
+ */
+import { z } from "zod";
+import { haversine, walkMinutes } from "../geo";
+import { TRAVEL_STYLE_PARAMS, TRAVEL_STYLES } from "../travelStyle";
+import type { ConnectionsResponse, DeparturesResponse, NightResponse } from "../types";
+import { findLastDayConnection, findNightOptions } from "./night";
+import { reachFrom } from "./reach";
+import { DEFAULT_ROUTE_OPTIONS, departuresFrom, findConnections, type NetworkIndex } from "./router";
+
+const lat = z.coerce.number().min(48).max(50.5);
+const lon = z.coerce.number().min(15).max(18.5);
+
+export const connectionsQuery = z.object({
+  from: z.string().min(1).max(120),
+  toLat: lat,
+  toLon: lon,
+  limit: z.coerce.number().int().min(1).max(8).default(4),
+  speed: z.coerce.number().min(2).max(8).default(4.8),
+  detour: z.coerce.number().min(1).max(2).default(1.25),
+  at: z.coerce.number().int().positive().optional(),
+  style: z.enum(TRAVEL_STYLES).default("balanced"),
+  /** poloha uživatele – zkusí se i okolní zastávky (start z více zastávek) */
+  fromLat: lat.optional(),
+  fromLon: lon.optional(),
+  /** minuty chůze na hlavní zastávku, které už jsou započtené v `at` */
+  originWalk: z.coerce.number().min(0).max(60).default(0),
+  toStops: z
+    .string()
+    .max(600)
+    .optional()
+    /** čárkou oddělená ID cílových zastávek (volitelné) */
+    .transform((v) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 6) : [])),
+});
+export type ConnectionsQuery = z.infer<typeof connectionsQuery>;
+
+/** Spoje ze zastávky do cíle podle jízdního řádu (null = zastávka neexistuje). */
+export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: number): ConnectionsResponse | null {
+  const { from, toLat, toLon, limit, speed, detour, style, toStops, fromLat, fromLon, originWalk } = q;
+  const styleParams = TRAVEL_STYLE_PARAMS[style];
+  const stopIdx = index.byId.get(from);
+  const fromStop = stopIdx === undefined ? null : index.data.stops[stopIdx];
+  if (!fromStop) return null;
+  const target = { lat: toLat, lon: toLon };
+  const distance = haversine(fromStop, target);
+  const walkOnlyMin = distance <= 700 && !toStops.includes(from) ? Math.ceil(walkMinutes(distance, speed, detour)) : null;
+  const routeOptions = {
+    ...DEFAULT_ROUTE_OPTIONS,
+    nowMs,
+    limit,
+    walkSpeedKmh: speed,
+    detour,
+    transferMin: styleParams.transferMin,
+    transferPenaltyMin: styleParams.transferPenaltyMin,
+    transferWalkFactor: styleParams.transferWalkFactor,
+    transferBufferMin: styleParams.transferBufferMin,
+    targetStopIds: toStops,
+    departuresPerPattern: style === "rush" ? 6 : DEFAULT_ROUTE_OPTIONS.departuresPerPattern,
+  };
+  const connections = findConnections(index, from, target, routeOptions);
+
+  // start z okolních zastávek: když je z jiné zastávky do ~550 m výrazně rychlejší spoj, nabídni ho
+  if (fromLat !== undefined && fromLon !== undefined) {
+    const pos = { lat: fromLat, lon: fromLon };
+    const bestMain = connections.length ? Math.min(...connections.map((c) => c.arrival)) : Infinity;
+    const alts = index.data.stops
+      .map((s) => ({ s, d: haversine(pos, s) }))
+      .filter((x) => x.s.id !== from && x.d <= 550 && !toStops.includes(x.s.id))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 3);
+    let bestAlt: (typeof connections)[number] | null = null;
+    for (const { s, d } of alts) {
+      const walk = Math.ceil(walkMinutes(d, speed, detour));
+      // na vedlejší zastávku jdeš déle než na vybranou – spoj musí odjet až po příchodu
+      const found = findConnections(index, s.id, target, { ...routeOptions, limit: 2, fromMs: nowMs + (walk - originWalk) * 60_000 });
+      for (const c of found) {
+        if (c.arrival <= bestMain - 3 * 60_000 && (!bestAlt || c.arrival < bestAlt.arrival)) bestAlt = { ...c, originWalkMin: walk };
+      }
+    }
+    if (bestAlt) {
+      connections.push(bestAlt);
+      connections.sort((a, b) => a.departure - b.departure);
+    }
+  }
+  return {
+    source: index.data.source,
+    now: nowMs,
+    fromStop,
+    walkOnlyMin,
+    connections,
+    message: connections.length === 0 ? (walkOnlyMin !== null ? "Cíl je kousek – dojdi pěšky." : "V nejbližších 2,5 hodinách nejede žádný vhodný spoj.") : undefined,
+  };
+}
+
+export const departuresQuery = z.object({
+  stop: z.string().min(1).max(120),
+  at: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(60).default(30),
+  horizon: z.coerce.number().int().min(10).max(240).default(90),
+});
+
+export function runDepartures(index: NetworkIndex, q: z.infer<typeof departuresQuery>, nowMs: number): DeparturesResponse | null {
+  const i = index.byId.get(q.stop);
+  if (i === undefined) return null;
+  return { source: index.data.source, now: nowMs, stop: index.data.stops[i], departures: departuresFrom(index, q.stop, nowMs - 60_000, q.horizon, q.limit) };
+}
+
+export const nightQuery = z.object({
+  lat,
+  lon,
+  homeLat: lat,
+  homeLon: lon,
+  from: z.string().max(120).optional(),
+  speed: z.coerce.number().min(2).max(8).default(4.8),
+  detour: z.coerce.number().min(1).max(2).default(1.25),
+  at: z.coerce.number().int().positive().optional(),
+});
+
+export function runNight(index: NetworkIndex, q: z.infer<typeof nightQuery>, nowMs: number): NightResponse {
+  const originStopId = q.from && index.byId.has(q.from) ? q.from : null;
+  const home = { lat: q.homeLat, lon: q.homeLon };
+  const options = findNightOptions(index, { position: { lat: q.lat, lon: q.lon }, originStopId, home, nowMs, walkSpeedKmh: q.speed, detour: q.detour });
+  const lastDayConnection = originStopId ? findLastDayConnection(index, originStopId, home, nowMs, q.speed, q.detour) : null;
+  return {
+    source: index.data.source,
+    now: nowMs,
+    options,
+    lastDayConnection,
+    message: options.length === 0 ? "K cíli Domů nevede žádná noční linka – zkus upravit polohu Domova v nastavení." : undefined,
+  };
+}
+
+export const reachQuery = z.object({
+  lat,
+  lon,
+  horizon: z.coerce.number().int().min(10).max(60).default(30),
+  speed: z.coerce.number().min(2).max(8).default(4.8),
+  detour: z.coerce.number().min(1).max(2).default(1.25),
+  at: z.coerce.number().int().positive().optional(),
+});
+
+/** Dojezdová mapa: za kolik minut se odsud dostaneš na jednotlivé zastávky. */
+export function runReach(index: NetworkIndex, q: z.infer<typeof reachQuery>, nowMs: number) {
+  const { lat: la, lon: lo, horizon, speed, detour } = q;
+  const reached = reachFrom(index, { lat: la, lon: lo }, { nowMs, horizonMin: horizon, walkSpeedKmh: speed, detour });
+  const stops = reached.map(({ stop, min }) => {
+    const s = index.data.stops[stop];
+    return { name: s.name, lat: s.lat, lon: s.lon, min };
+  });
+  return { now: nowMs, horizon, speed, detour, stops };
+}

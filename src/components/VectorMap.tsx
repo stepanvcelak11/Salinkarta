@@ -8,6 +8,7 @@ import { buildStyle, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
 import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, tilesUrl, webgl } from "@/lib/map/runtime";
 import { attachLiveVehicles, type LiveHandle, type LiveLayerOptions } from "@/lib/map/liveLayer";
 import type { LatLon, Stop } from "@/lib/types";
+import { LiveSourceBadge } from "./LiveSourceBadge";
 
 export type MapLib = typeof import("maplibre-gl");
 
@@ -98,6 +99,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
   const [failed, setFailed] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [tilesProblem, setTilesProblem] = useState(false);
+  const [noTilesOffline, setNoTilesOffline] = useState(false);
   /** diagnostika pro případ, že se mapa nevykreslí (text, který jde poslat jako screenshot) */
   const [diag, setDiag] = useState<string | null>(null);
   const [is3d, setIs3d] = useState(false);
@@ -217,6 +219,11 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
         watchdog = window.setTimeout(() => {
           if (disposed || !map) return;
           const el = map.getContainer();
+          // bez signálu a bez uloženého podkladu: mapa ukáže aspoň linky a vozy, jen s malou poznámkou
+          if (tilesOk === 0 && !contextLost && navigator.onLine === false) {
+            setNoTilesOffline(true);
+            return;
+          }
           if (tilesOk === 0 || contextLost) {
             setTilesProblem(true);
             setDiag(
@@ -311,6 +318,11 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           </button>
         </div>
       )}
+      {noTilesOffline && (
+        <span className="absolute inset-x-2 top-2 z-10 rounded-xl bg-card/95 px-2.5 py-1.5 text-center text-[11px] font-semibold text-muted shadow-card">
+          Bez signálu – podklad mapy tady v telefonu není, linky a vozy ano.
+        </span>
+      )}
       {toggle3d && !loading && (
         <button
           type="button"
@@ -322,6 +334,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           <Box className={`h-4 w-4 ${is3d ? "text-accent" : "text-muted"}`} /> {is3d ? "3D" : "2D"}
         </button>
       )}
+      {liveVehicles && !loading && <LiveSourceBadge className="absolute bottom-2 right-12 z-10" />}
       {children}
     </div>
   );

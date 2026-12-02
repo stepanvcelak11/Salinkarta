@@ -12,7 +12,7 @@ import { DOCK_META } from "../BottomBar";
 import { DestinationIcon, ICON_LABELS } from "../DestinationIcon";
 import { PlacePicker } from "../PlacePicker";
 import { TravelStyleSlider } from "../TravelStyleSlider";
-import { AppearanceEditor, BackupPanel, NotifyButton, ShortcutButton, WhenRules } from "../settings/Extras";
+import { AppearanceEditor, BackupPanel, NotifyButton, OfflineStatus, ShortcutButton, WhenRules } from "../settings/Extras";
 import { applyAppearance } from "@/lib/appearance";
 import { clearHabits, pickCounts } from "@/lib/habits";
 import type { Amenity } from "@/lib/types";
@@ -552,6 +552,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
             <p className="mt-1">Načítám…</p>
           )}
           <p className="mt-1">Nastavení je uložené jen v tomto zařízení.</p>
+          <OfflineStatus />
         </section>
       </div>
     </BottomSheet>

@@ -7,6 +7,9 @@
 import { isCityVehicle, parseStreamVehicle, STREAM_URL, type StreamVehicle } from "./liveVehicles";
 
 type Listener = (vehicles: Map<number, StreamVehicle>) => void;
+/** odkud jsou polohy: živě ze streamu, podle jízdního řádu (offline), nebo zatím nic */
+export type VehicleSource = "live" | "schedule" | "none";
+type SourceListener = (s: VehicleSource) => void;
 
 const vehicles = new Map<number, StreamVehicle>();
 const listeners = new Set<Listener>();
@@ -17,6 +20,57 @@ let notifyTimer: ReturnType<typeof setTimeout> | null = null;
 let visHooked = false;
 
 const STALE_MS = 2 * 60_000;
+
+// ---- vozy podle jízdního řádu (bez signálu / když nejde živý stream) ----------------------
+let source: VehicleSource = "none";
+const sourceListeners = new Set<SourceListener>();
+let lastLive = 0;
+let schedTimer: ReturnType<typeof setInterval> | null = null;
+let watchTimer: ReturnType<typeof setInterval> | null = null;
+let openedAt = 0;
+
+function setSource(s: VehicleSource) {
+  if (s === source) return;
+  source = s;
+  sourceListeners.forEach((l) => l(s));
+}
+
+async function scheduleTick() {
+  const [{ loadOfflineIndex, loadShapes }, { scheduledVehicles }] = await Promise.all([import("./offline/timetable"), import("./offline/scheduleVehicles")]);
+  const [idx, shapes] = await Promise.all([loadOfflineIndex(), loadShapes()]);
+  if (!idx || !schedTimer) return;
+  const list = scheduledVehicles(idx, shapes, Date.now());
+  for (const [id, v] of vehicles) if (v.scheduled) vehicles.delete(id);
+  for (const v of list) vehicles.set(v.id, v);
+  setSource("schedule");
+  notify();
+}
+
+function startSchedule() {
+  if (schedTimer) return;
+  // živé vozy jsou staré – nahradí je jízdní řád
+  for (const [id, v] of vehicles) if (!v.scheduled) vehicles.delete(id);
+  schedTimer = setInterval(() => void scheduleTick(), 4000);
+  void scheduleTick();
+}
+
+function stopSchedule() {
+  if (!schedTimer) return;
+  clearInterval(schedTimer);
+  schedTimer = null;
+  for (const [id, v] of vehicles) if (v.scheduled) vehicles.delete(id);
+}
+
+/** Hlídá, jestli chodí živé polohy; když ne (offline, výpadek streamu), přepne na jízdní řád. */
+function watch() {
+  if (watchTimer) return;
+  watchTimer = setInterval(() => {
+    if (!listeners.size) return;
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    const quiet = Date.now() - Math.max(lastLive, openedAt) > 25_000;
+    if (offline || quiet) startSchedule();
+  }, 3000);
+}
 
 function notify() {
   if (notifyTimer) return;
@@ -58,14 +112,25 @@ function seed() {
         vehicles.set(id, { id, line, mode, lat, lon, bearing, delayMin, lastU, finalU, lowFloor: lf === 1, inactive: false, updated });
         added = true;
       }
-      if (added) notify();
+      if (added) {
+        lastLive = Date.now();
+        stopSchedule();
+        setSource("live");
+        notify();
+      }
     })
     .catch(() => {})
     .finally(() => (seeding = null));
 }
 
 function open() {
+  watch();
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    startSchedule();
+    return;
+  }
   if (ws || typeof WebSocket === "undefined" || document.visibilityState === "hidden") return;
+  openedAt = Date.now();
   seed();
   try {
     ws = new WebSocket(STREAM_URL);
@@ -77,6 +142,9 @@ function open() {
   ws.onmessage = (m) => {
     const v = parseStreamVehicle(m.data);
     if (!v || !isCityVehicle(v) || v.inactive) return;
+    lastLive = Date.now();
+    if (schedTimer) stopSchedule();
+    setSource("live");
     vehicles.set(v.id, v);
     notify();
   };
@@ -113,14 +181,30 @@ export function subscribeVehicles(fn: Listener): () => void {
   if (!visHooked && typeof document !== "undefined") {
     visHooked = true;
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") close();
-      else if (listeners.size) open();
+      if (document.visibilityState === "hidden") {
+        close();
+        stopSchedule();
+      } else if (listeners.size) open();
     });
+    // signál je zpět – zkus živý stream (jízdní řád skončí s první živou polohou)
+    window.addEventListener("online", () => listeners.size && open());
   }
   open();
   if (vehicles.size) fn(vehicles);
   return () => {
     listeners.delete(fn);
-    if (!listeners.size) close();
+    if (!listeners.size) {
+      close();
+      stopSchedule();
+      if (watchTimer) clearInterval(watchTimer);
+      watchTimer = null;
+    }
   };
+}
+
+/** Odkud teď jsou polohy vozů (pro štítek „podle jízdního řádu“). */
+export function subscribeSource(fn: SourceListener): () => void {
+  sourceListeners.add(fn);
+  fn(source);
+  return () => sourceListeners.delete(fn);
 }

@@ -128,3 +128,23 @@ describe("počasí", () => {
     expect(leastWalking([a, b], 3)).toEqual({ id: "b", savedMin: 7, laterMin: 4 });
   });
 });
+
+describe("offline jízdní řád", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { indexNetwork } = await import("../src/lib/network/router");
+  const { runConnections, runDepartures, connectionsQuery } = await import("../src/lib/network/queries");
+  const { scheduledVehicles } = await import("../src/lib/offline/scheduleVehicles");
+  const idx = indexNetwork(JSON.parse(readFileSync("data/network.gtfs.json", "utf8")));
+  const noon = Date.UTC(2026, 11, 2, 11, 0);
+  it("spoje se spočítají bez serveru", () => {
+    const q = connectionsQuery.parse({ from: "ceska", toLat: "49.22986", toLon: "16.59559" });
+    const r = runConnections(idx, q, noon);
+    expect(r?.connections.length).toBeGreaterThan(0);
+    expect(runDepartures(idx, { stop: "ceska", limit: 10, horizon: 60 }, noon)?.departures.length).toBeGreaterThan(0);
+  });
+  it("vozy podle jízdního řádu", () => {
+    const v = scheduledVehicles(idx, null, noon);
+    expect(v.length).toBeGreaterThan(150);
+    expect(v.every((x) => x.scheduled && Number.isFinite(x.lat) && Math.abs(x.lat - 49.2) < 0.6)).toBe(true);
+  });
+});

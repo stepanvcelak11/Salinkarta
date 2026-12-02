@@ -21,6 +21,10 @@ export interface StreamVehicle {
   inactive: boolean;
   /** epoch ms poslední aktualizace */
   updated: number;
+  /** vůz podle jízdního řádu (offline), ne živá poloha */
+  scheduled?: boolean;
+  /** evidenční číslo pro typ vozu (u vozů podle jízdního řádu, kde `id` je jen technické) */
+  fleet?: number;
 }
 
 const VTYPE: Record<number, StreamVehicle["mode"]> = { 0: "tram", 1: "trolleybus", 2: "bus", 4: "regional", 5: "train" };

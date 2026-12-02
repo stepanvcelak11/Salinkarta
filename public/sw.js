@@ -1,9 +1,10 @@
 /* BrnoGo service worker – offline cache statických souborů a posledních dat */
-const VERSION = "brnogo-v8";
+const VERSION = "brnogo-v9";
 const STATIC_CACHE = `${VERSION}-static`;
 const DATA_CACHE = `${VERSION}-data`;
 const PRECACHE = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon.svg", "/icons/favicon-32.png"];
-const SWR_API = ["/api/stops", "/api/platforms", "/api/zones", "/api/amenities"];
+// jízdní řád a tvary tras pro offline režim: z mezipaměti hned, na pozadí obnovit
+const SWR_API = ["/api/stops", "/api/platforms", "/api/zones", "/api/amenities", "/api/offline/network", "/api/offline/shapes", "/api/shelters"];
 const MAX_DATA_ENTRIES = 80;
 const TILE_CACHE = `${VERSION}-tiles`;
 const MAX_TILES = 1500;
@@ -118,7 +119,7 @@ self.addEventListener("fetch", (event) => {
       event.respondWith(staleWhileRevalidate(request, DATA_CACHE));
     } else {
       event.respondWith(
-        networkFirst(request, DATA_CACHE, 7000).catch(
+        networkFirst(request, DATA_CACHE, /^\/api\/(connections|departures|night|reach)/.test(url.pathname) ? 4500 : 7000).catch(
           () => new Response(JSON.stringify({ error: "offline" }), { status: 503, headers: { "Content-Type": "application/json" } }),
         ),
       );

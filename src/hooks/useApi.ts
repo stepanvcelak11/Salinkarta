@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { canAnswerOffline, offlineAnswer } from "@/lib/offline/timetable";
 
 export interface ApiState<T> {
   data: T | null;
   error: string | null;
   loading: boolean;
-  /** odpověď pochází z offline cache service workeru */
+  /** odpověď pochází z offline cache service workeru nebo z jízdního řádu v telefonu */
   offline: boolean;
   reload: () => void;
 }
@@ -40,21 +41,39 @@ export function useApi<T>(url: string | null, refreshMs?: number, keepKey?: stri
     }
     const ctrl = new AbortController();
     setLoading(true);
-    fetch(url, { signal: ctrl.signal })
-      .then(async (res) => {
+    const computable = canAnswerOffline(url);
+    /** bez signálu: spoje a odjezdy spočítá telefon z uloženého jízdního řádu */
+    const local = async (): Promise<boolean> => {
+      if (!computable) return false;
+      const body = await offlineAnswer(url).catch(() => null);
+      if (!body || ctrl.signal.aborted) return false;
+      setData(body as T);
+      setError(null);
+      setOffline(true);
+      return true;
+    };
+    const run = async () => {
+      if (computable && typeof navigator !== "undefined" && navigator.onLine === false && (await local())) return;
+      try {
+        const res = await fetch(url, { signal: ctrl.signal });
+        const stale = res.headers.get("X-BrnoGo-Offline") === "1";
+        // stará odpověď z mezipaměti by ukazovala už odjeté spoje – raději spočítat čerstvě
+        if ((stale || res.status === 503) && (await local())) return;
         const body = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
         if (!res.ok) throw new Error(body?.error === "offline" ? "Jsi offline a data zatím nejsou v mezipaměti." : (body?.error ?? `Chyba serveru (${res.status})`));
         setData(body as T);
         setError(null);
-        setOffline(res.headers.get("X-BrnoGo-Offline") === "1");
-      })
-      .catch((err: Error) => {
+        setOffline(stale);
+      } catch (e) {
+        const err = e as Error;
         if (err.name === "AbortError") return;
+        if (await local()) return;
         setError(err.message === "Failed to fetch" ? "Nepodařilo se spojit se serverem." : err.message);
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
-      });
+      }
+    };
+    run().finally(() => {
+      if (!ctrl.signal.aborted) setLoading(false);
+    });
     return () => ctrl.abort();
     // keepKey se čte jen při změně URL, proto není v závislostech
   }, [url, nonce]);

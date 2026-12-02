@@ -125,7 +125,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
         )}
         {offline && (
           <p className="flex items-center gap-2 rounded-xl bg-card-2 p-3 text-sm text-muted">
-            <WifiOff className="h-4 w-4" /> Offline – zobrazuji naposledy stažené spoje.
+            <WifiOff className="h-4 w-4 shrink-0" /> Bez signálu – spoje počítám z jízdního řádu uloženého v telefonu (bez živých zpoždění).
           </p>
         )}
         {data && destination && user && (() => {

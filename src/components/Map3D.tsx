@@ -9,6 +9,7 @@ import type { SheltersResponse } from "@/app/api/shelters/route";
 import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, MODE_COLOR, tilesUrl } from "@/lib/map/runtime";
 import { attachLiveVehicles, type LiveHandle } from "@/lib/map/liveLayer";
 import { useMapPrefs } from "./MapPrefs";
+import { LiveSourceBadge } from "./LiveSourceBadge";
 import { buildStops3d, orientFromLines, platformKey, type Orientation } from "@/lib/map/stops3d";
 import { buildStyle, FONT, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
 import type { LatLon, Stop } from "@/lib/types";
@@ -255,6 +256,7 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
             <Mountain className="h-3.5 w-3.5 text-ok" /> Terén
           </button>
         </div>
+        {liveOn && !loading && !riding && <LiveSourceBadge className="absolute bottom-2 left-2 z-10" />}
         {riding && (
           <div className="absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
             <Video className="h-4 w-4 shrink-0 text-accent" />
