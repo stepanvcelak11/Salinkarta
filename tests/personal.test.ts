@@ -148,3 +148,22 @@ describe("offline jízdní řád", async () => {
     expect(v.every((x) => x.scheduled && Number.isFinite(x.lat) && Math.abs(x.lat - 49.2) < 0.6)).toBe(true);
   });
 });
+
+describe("být tam do", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { indexNetwork } = await import("../src/lib/network/router");
+  const { runConnections, connectionsQuery } = await import("../src/lib/network/queries");
+  const idx = indexNetwork(JSON.parse(readFileSync("data/network.gtfs.json", "utf8")));
+  const now = Date.UTC(2026, 11, 2, 6, 0); // středa 7:00
+  const by = Date.UTC(2026, 11, 2, 7, 0); // chci být v 8:00
+  it("najde nejpozdější spoje, které dorazí včas", () => {
+    const q = connectionsQuery.parse({ from: "ceska", toLat: "49.22986", toLon: "16.59559", arriveBy: String(by), at: String(now) });
+    const r = runConnections(idx, q, now)!;
+    expect(r.connections.length).toBeGreaterThan(0);
+    expect(r.connections.every((c) => c.arrival <= by)).toBe(true);
+    // nejpozdější odjezd je blízko cílového času (cesta ~20 min)
+    const latest = Math.max(...r.connections.map((c) => c.departure));
+    expect(by - Math.max(...r.connections.map((c) => c.arrival))).toBeLessThan(12 * 60_000);
+    expect(by - latest).toBeLessThan(40 * 60_000);
+  });
+});

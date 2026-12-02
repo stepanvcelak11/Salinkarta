@@ -27,6 +27,8 @@ export const connectionsQuery = z.object({
   fromLon: lon.optional(),
   /** minuty chůze na hlavní zastávku, které už jsou započtené v `at` */
   originWalk: z.coerce.number().min(0).max(60).default(0),
+  /** „být tam do“: epoch ms, kdy nejpozději chci být v cíli (hledá nejpozdější vhodné spoje) */
+  arriveBy: z.coerce.number().int().positive().optional(),
   toStops: z
     .string()
     .max(600)
@@ -36,8 +38,36 @@ export const connectionsQuery = z.object({
 });
 export type ConnectionsQuery = z.infer<typeof connectionsQuery>;
 
+/**
+ * „Být tam do“: spoje, které dorazí do cíle nejpozději v daný čas – z nich ty s nejpozdějším
+ * odjezdem (ať nemusíš vyrážet zbytečně brzy). Hledá v oknech postupně dál do minulosti.
+ */
+function runArriveBy(index: NetworkIndex, q: ConnectionsQuery, arriveBy: number, nowMs: number): ConnectionsResponse | null {
+  const want = Math.min(q.limit, 4);
+  const found = new Map<string, NonNullable<ReturnType<typeof runConnections>>["connections"][number]>();
+  let first: ConnectionsResponse | null = null;
+  // okna od cílového času dozadu: nejdřív se najdou nejpozdější spoje, které ještě stihnou
+  for (const back of [15, 25, 35, 50, 65, 85, 110, 140, 180, 230]) {
+    // okno začíná nejdřív „teď“ (do minulosti nehledáme)
+    const from = Math.max(nowMs, arriveBy - back * 60_000);
+    const r = runConnections(index, { ...q, arriveBy: undefined, limit: 8 }, from);
+    if (!r) return null;
+    first ??= r;
+    for (const c of r.connections) if (c.arrival <= arriveBy) found.set(c.id, c);
+    if (found.size >= want || from === nowMs) break;
+  }
+  const connections = [...found.values()].sort((a, b) => b.departure - a.departure).slice(0, want).sort((a, b) => a.departure - b.departure);
+  return {
+    ...first!,
+    now: nowMs,
+    connections,
+    message: connections.length ? undefined : arriveBy - nowMs < 5 * 60_000 ? "Na tenhle čas už to nestihneš." : "Do zadaného času tam žádný spoj nedorazí – zkus pozdější čas.",
+  };
+}
+
 /** Spoje ze zastávky do cíle podle jízdního řádu (null = zastávka neexistuje). */
 export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: number): ConnectionsResponse | null {
+  if (q.arriveBy) return runArriveBy(index, q, q.arriveBy, q.at ?? nowMs);
   const { from, toLat, toLon, limit, speed, detour, style, toStops, fromLat, fromLon, originWalk } = q;
   const styleParams = TRAVEL_STYLE_PARAMS[style];
   const stopIdx = index.byId.get(from);

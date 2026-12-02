@@ -1,6 +1,8 @@
 "use client";
 
-import { ArrowUpDown, CalendarClock, ChevronDown, Map as MapIcon, Search } from "lucide-react";
+import { ArrowUpDown, CalendarClock, ChevronDown, Flag, Map as MapIcon, Search, WifiOff } from "lucide-react";
+import { fetchApi } from "@/lib/apiFetch";
+import { formatClock } from "@/lib/time";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { haversine, walkMinutes } from "@/lib/geo";
@@ -33,7 +35,8 @@ interface Props {
   startOnMap?: boolean;
 }
 
-type When = "now" | "custom";
+/** teď / odjezd v daný čas / „být tam do“ daného času */
+type When = "now" | "custom" | "arrive";
 
 /** Datum/čas pro <input type="datetime-local"> v místním čase zařízení. */
 function toLocalInput(ms: number): string {
@@ -48,9 +51,14 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
   const [to, setTo] = useState<PickedPlace | null>(null);
   const [when, setWhen] = useState<When>("now");
   const [at, setAt] = useState<string>(() => toLocalInput(Date.now() + 30 * 60_000));
+  // „být tam do“: výchozí nejbližší celá hodina za víc než 45 min
+  const [arriveInput, setArriveInput] = useState<string>(() => toLocalInput(Math.ceil((Date.now() + 45 * 60_000) / 3_600_000) * 3_600_000));
   const [results, setResults] = useState<Connection[] | null>(null);
   const [source, setSource] = useState<ConnectionsResponse["source"] | null>(null);
   const [loading, setLoading] = useState(false);
+  const [offlineRes, setOfflineRes] = useState(false);
+  /** čas, do kdy chci být v cíli (pro výsledky v režimu „Být tam do“) */
+  const [arriveAt, setArriveAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** který bod se právě vybírá na mapě */
   const [mapFor, setMapFor] = useState<"from" | "to" | null>(null);
@@ -120,17 +128,22 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
         speed: String(walkSpeedKmh),
         detour: String(detour),
         style,
-        at: String(Math.round(fromMs + (append ? 0 : originWalk * 60_000))),
       });
+      if (when === "arrive" && !append) {
+        // „být tam do“: server hledá nejpozdější spoje, které dorazí včas
+        params.set("arriveBy", String(Math.round(fromMs)));
+        params.set("at", String(Math.max(Date.now(), Date.now() + originWalk * 60_000)));
+      } else params.set("at", String(Math.round(fromMs + (append ? 0 : originWalk * 60_000))));
       if (from && !from.stopId && originWalk > 0) {
         params.set("fromLat", from.lat.toFixed(5));
         params.set("fromLon", from.lon.toFixed(5));
         params.set("originWalk", String(originWalk));
       }
       if (to.stopId) params.set("toStops", to.stopId);
-      const res = await fetch(`/api/connections?${params}`);
-      const body = (await res.json()) as ConnectionsResponse & { error?: string };
-      if (!res.ok) throw new Error(body.error ?? "Hledání selhalo.");
+      const { body, ok, offline: off } = await fetchApi<ConnectionsResponse & { error?: string }>(`/api/connections?${params}`);
+      if (!ok) throw new Error(body.error ?? "Hledání selhalo.");
+      setOfflineRes(off);
+      setArriveAt(when === "arrive" && !append ? fromMs : append ? arriveAt : null);
       setSource(body.source);
       setResults((prev) => {
         const merged = append && prev ? [...prev, ...body.connections.filter((c) => !prev.some((p) => p.id === c.id))] : body.connections;
@@ -144,7 +157,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
     }
   };
 
-  const startMs = when === "now" ? Date.now() : new Date(at).getTime();
+  const startMs = when === "now" ? Date.now() : new Date(when === "arrive" ? arriveInput : at).getTime();
   const search = () => fetchPage(startMs, false);
   const later = () => {
     const last = results?.[results.length - 1];
@@ -197,7 +210,6 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
   };
 
   const now = Date.now();
-  const isNow = when === "now";
 
   return (
     <BottomSheet open={open} onClose={onClose} tall title="Hledat spojení" subtitle="Odkudkoliv kamkoliv – teď nebo na později">
@@ -233,6 +245,73 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
           )}
         </div>
 
+        <div className="card space-y-2 p-3">
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-card-2 p-1" role="radiogroup" aria-label="Kdy">
+            {(
+              [
+                ["now", "Teď"],
+                ["custom", "Odjezd v"],
+                ["arrive", "Být tam do"],
+              ] as const
+            ).map(([w, label]) => (
+              <button key={w} type="button" role="radio" aria-checked={when === w} onClick={() => (setWhen(w), setResults(null))} className={`btn min-h-9 px-1 text-[13px] ${when === w ? "bg-card shadow-card" : "text-muted"}`}>
+                {w === "custom" && <CalendarClock className="h-4 w-4" />}
+                {w === "arrive" && <Flag className="h-4 w-4" />}
+                {label}
+              </button>
+            ))}
+          </div>
+          {when !== "now" && (
+            <div className="space-y-2">
+              <input
+                type="datetime-local"
+                className="input"
+                value={when === "arrive" ? arriveInput : at}
+                onChange={(e) => (when === "arrive" ? setArriveInput(e.target.value) : setAt(e.target.value))}
+                aria-label={when === "arrive" ? "Kdy chci být v cíli" : "Datum a čas odjezdu"}
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {(when === "arrive"
+                  ? ([
+                      ["za 30 min", 30],
+                      ["za 1 h", 60],
+                      ["Zítra 8:00", -8],
+                      ["Zítra 9:00", -9],
+                    ] as const)
+                  : ([
+                      ["+30 min", 30],
+                      ["+1 h", 60],
+                      ["Zítra 7:00", -7],
+                    ] as const)
+                ).map(([label, add]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className="chip bg-card-2 py-1.5 text-muted"
+                    onClick={() => {
+                      // zaokrouhleno na 5 min (16:10, ne 16:08)
+                      let ms = Math.ceil((Date.now() + add * 60_000) / 300_000) * 300_000;
+                      if (add < 0) {
+                        const d = new Date();
+                        d.setDate(d.getDate() + 1);
+                        d.setHours(-add, 0, 0, 0);
+                        ms = d.getTime();
+                      }
+                      (when === "arrive" ? setArriveInput : setAt)(toLocalInput(ms));
+                      setResults(null);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {when === "arrive" && <p className="px-1 text-[11px] text-muted">Najdu spoje, které tě do cíle dovezou nejpozději v tenhle čas – a řeknu, kdy nejpozději vyrazit.</p>}
+            </div>
+          )}
+          <TravelStyleSlider value={style} onChange={onStyleChange} compact />
+          <p className="px-1 text-[11px] text-muted">{TRAVEL_STYLE_PARAMS[style].hint}</p>
+        </div>
+
         {mapFor && (
           <div ref={mapBoxRef} className="card scroll-mt-2 space-y-2 p-2">
             <p className="px-1 pt-1 text-sm font-bold">{mapFor === "to" ? "Kam chceš dojet?" : "Odkud vyrážíš?"}</p>
@@ -252,47 +331,6 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
           </div>
         )}
 
-        <div className="card space-y-2 p-3">
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-card-2 p-1">
-            <button type="button" onClick={() => setWhen("now")} className={`btn min-h-9 text-sm ${isNow ? "bg-card shadow-card" : "text-muted"}`}>
-              Teď
-            </button>
-            <button type="button" onClick={() => setWhen("custom")} className={`btn min-h-9 text-sm ${!isNow ? "bg-card shadow-card" : "text-muted"}`}>
-              <CalendarClock className="h-4 w-4" /> Jindy
-            </button>
-          </div>
-          {!isNow && (
-            <div className="space-y-2">
-              <input type="datetime-local" className="input" value={at} onChange={(e) => setAt(e.target.value)} aria-label="Datum a čas odjezdu" />
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  ["+30 min", 30],
-                  ["+1 h", 60],
-                  ["Zítra 7:00", -1],
-                ].map(([label, add]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    className="chip bg-card-2 py-1.5 text-muted"
-                    onClick={() => {
-                      if (add === -1) {
-                        const d = new Date();
-                        d.setDate(d.getDate() + 1);
-                        d.setHours(7, 0, 0, 0);
-                        setAt(toLocalInput(d.getTime()));
-                      } else setAt(toLocalInput(Date.now() + (add as number) * 60_000));
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          <TravelStyleSlider value={style} onChange={onStyleChange} compact />
-          <p className="px-1 text-[11px] text-muted">{TRAVEL_STYLE_PARAMS[style].hint}</p>
-        </div>
-
         <button type="button" className="btn-primary w-full" onClick={search} disabled={!originStop || !to || loading}>
           <Search className="h-5 w-5" /> Hledat
         </button>
@@ -300,6 +338,25 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
         <div ref={resultsRef} className="scroll-mt-2" aria-hidden />
         {loading && !results && [0, 1].map((i) => <ConnectionSkeleton key={i} />)}
         {error && <p className="card p-4 text-sm text-muted">{error}</p>}
+        {offlineRes && results && (
+          <p className="flex items-center gap-2 rounded-xl bg-card-2 p-3 text-sm text-muted">
+            <WifiOff className="h-4 w-4 shrink-0" /> Bez signálu – spoje z jízdního řádu v telefonu.
+          </p>
+        )}
+        {arriveAt !== null && results && results.length > 0 && (() => {
+          const last = results[results.length - 1];
+          const leave = last.departure - (last.originWalkMin ?? originWalk) * 60_000;
+          return (
+            <div className="rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-700 p-4 text-white shadow-card">
+              <p className="text-sm font-semibold text-white/80">Abys byl v cíli do {formatClock(arriveAt)}</p>
+              <p className="text-2xl font-extrabold">vyraz nejpozději v {formatClock(leave)}</p>
+              <p className="mt-0.5 text-sm text-white/85">
+                {last.legs.map((l) => l.line).join(" → ")} z {last.legs[0].fromStopName} · v cíli {formatClock(last.arrival)}
+                {arriveAt - last.arrival >= 60_000 ? ` (${Math.round((arriveAt - last.arrival) / 60_000)} min rezerva)` : ""}
+              </p>
+            </div>
+          );
+        })()}
         {results?.map((c) => (
           <ConnectionCard
             key={c.id}
@@ -309,10 +366,17 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
             user={null}
             showCatch={false}
             target={to ? { lat: to.lat, lon: to.lon, name: to.name } : null}
-            fastest={results.length > 1 && c.arrival === Math.min(...results.map((x) => x.arrival))}
+            fastest={arriveAt === null && results.length > 1 && c.arrival === Math.min(...results.map((x) => x.arrival))}
+            extra={
+              arriveAt !== null ? (
+                <span className="chip bg-ok/10 px-2 py-0.5 text-[11px] text-ok">
+                  vyraz v {formatClock(c.departure - (c.originWalkMin ?? originWalk) * 60_000)} · rezerva {Math.max(0, Math.round((arriveAt - c.arrival) / 60_000))} min
+                </span>
+              ) : undefined
+            }
           />
         ))}
-        {results && results.length > 0 && (
+        {results && results.length > 0 && arriveAt === null && (
           <button type="button" className="btn-soft w-full" onClick={later} disabled={loading}>
             <ChevronDown className="h-4 w-4" /> Pozdější spoje
           </button>
