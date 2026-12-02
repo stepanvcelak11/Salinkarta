@@ -33,6 +33,8 @@ interface Props {
   onStyleChange: (s: TravelStyle) => void;
   /** otevřít rovnou s výběrem cíle na mapě */
   startOnMap?: boolean;
+  /** „Jedu tímto“ – spustí hlídání cesty (cíl, chůze na výchozí zastávku v min) */
+  onRide?: (c: Connection, target: LatLon & { name: string }, walkMin: number) => void;
 }
 
 /** teď / odjezd v daný čas / „být tam do“ daného času */
@@ -46,7 +48,7 @@ function toLocalInput(ms: number): string {
 }
 
 /** Klasické vyhledávání spojení odkudkoliv kamkoliv, teď nebo do budoucna. */
-export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange, startOnMap = false }: Props) {
+export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange, startOnMap = false, onRide }: Props) {
   const [from, setFrom] = useState<PickedPlace | null>(null);
   const [to, setTo] = useState<PickedPlace | null>(null);
   const [when, setWhen] = useState<When>("now");
@@ -367,6 +369,11 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
             showCatch={false}
             target={to ? { lat: to.lat, lon: to.lon, name: to.name } : null}
             fastest={arriveAt === null && results.length > 1 && c.arrival === Math.min(...results.map((x) => x.arrival))}
+            onRide={
+              onRide && to && c.legs[0].departure > Date.now() - 60_000
+                ? () => onRide(c, { lat: to.lat, lon: to.lon, name: to.name }, c.originWalkMin ?? originWalk)
+                : undefined
+            }
             extra={
               arriveAt !== null ? (
                 <span className="chip bg-ok/10 px-2 py-0.5 text-[11px] text-ok">

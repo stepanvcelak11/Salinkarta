@@ -18,8 +18,8 @@ export interface LegLive {
 }
 
 export type Phase =
-  | { kind: "go"; leg: 0; leaveInMin: number; depInMin: number }
-  | { kind: "wait"; leg: number; depInMin: number }
+  | { kind: "go"; leg: 0; leaveInMin: number; depInMin: number; atStop?: boolean }
+  | { kind: "wait"; leg: number; depInMin: number; atStop?: boolean }
   | { kind: "ride"; leg: number; toAlight: number | null; arrInMin: number }
   | { kind: "walk"; arrInMin: number }
   | { kind: "done" };
@@ -134,11 +134,15 @@ export function tripState(trip: ActiveTrip, vehicles: StreamVehicle[], uName: Ma
   if (k > lastLeg) phase = arrival > now ? { kind: "walk", arrInMin: min(arrival) } : { kind: "done" };
   else {
     const L = legs[k];
-    const rolling = (L.passed !== null && L.passed >= 0) || (L.passed === null && depAt(k) <= now) || trip.boarded.includes(k);
+    // vůz stojí na nástupní zastávce (poslední projetá = nástupní): jedeš, až když odjede,
+    // nebo když tě GPS ukazuje přímo u něj
+    const atStop = L.passed === 0 && !!L.vehicle;
+    const withMe = atStop && !!user && dist(user, L.vehicle!) < 60;
+    const rolling = trip.boarded.includes(k) || (L.passed !== null && L.passed >= 1) || withMe || (L.passed === null && depAt(k) <= now);
     if (rolling) phase = { kind: "ride", leg: k, toAlight: L.toAlight, arrInMin: min(arrAt(k)) };
     // stejné zaokrouhlení jako „Stíhám to?“ na kartě spoje (ať si čísla neodporují)
-    else if (k === 0) phase = { kind: "go", leg: 0, depInMin: min(depAt(0)), leaveInMin: shownMinutes(min(depAt(0))) - shownWalkMinutes(trip.walkMin) };
-    else phase = { kind: "wait", leg: k, depInMin: min(depAt(k)) };
+    else if (k === 0) phase = { kind: "go", leg: 0, depInMin: min(depAt(0)), leaveInMin: shownMinutes(min(depAt(0))) - shownWalkMinutes(trip.walkMin), atStop };
+    else phase = { kind: "wait", leg: k, depInMin: min(depAt(k)), atStop };
   }
 
   // přestup: stihnu navazující spoj s ohledem na zpoždění obou vozů?

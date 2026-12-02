@@ -56,6 +56,15 @@ describe("probíhající cesta", () => {
     expect(st.learned[0]).toBe(1901);
   });
 
+  it("vůz stojí na nástupní zastávce → ještě nejedeš", () => {
+    const t = newTrip(conn, null, 5);
+    const st = tripState(t, [veh(1901, "12", 1)], uName, T0 + 10 * min, null);
+    expect(st.phase).toMatchObject({ kind: "go", atStop: true });
+    // GPS u vozu → už jedu
+    const st2 = tripState(t, [veh(1901, "12", 1)], uName, T0 + 10 * min, { lat: 49.2, lon: 16.6 });
+    expect(st2.phase.kind).toBe("ride");
+  });
+
   it("zpožděný první vůz → přestup nestihneš", () => {
     const t = { ...newTrip(conn, null, 5), vehicleIds: [1901, null] };
     const st = tripState(t, [veh(1901, "12", 2, 5)], uName, T0 + 16 * min, null);

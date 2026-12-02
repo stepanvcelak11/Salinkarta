@@ -31,12 +31,14 @@ export function phaseText(trip: ActiveTrip, st: TripState | null): { title: stri
   if (ph.kind === "go") {
     const l = legs[0];
     const late = st.legs[0].delayMin ? ` (+${st.legs[0].delayMin} min)` : "";
+    if (ph.atStop) return { title: `${VEH[l.mode]} ${l.line} stojí na zastávce – nastup!`, sub: `${l.fromStopName}${plat(0)} · směr ${l.headsign}${late}`, tone: "warn" };
     if (ph.depInMin < -0.5) return { title: "Vůz už odjel?", sub: `${l.line} měl odjet v ${formatClock(l.departure)}${late}. Jestli sedíš ve voze, klepni na „Už jedu“.`, tone: "warn" };
     if (ph.leaveInMin <= 0) return { title: "Vyraz teď!", sub: `${VEH[l.mode]} ${l.line} odjíždí ${inMin(ph.depInMin)} z ${l.fromStopName}${plat(0)}${late}`, tone: ph.leaveInMin < -1 ? "alert" : "warn" };
     return { title: `Vyraz ${inMin(ph.leaveInMin)}`, sub: `${VEH[l.mode]} ${l.line} v ${formatClock(l.departure)}${late} z ${l.fromStopName}${plat(0)}`, tone: "ok" };
   }
   if (ph.kind === "wait") {
     const l = legs[ph.leg];
+    if (ph.atStop) return { title: `${l.line} stojí na zastávce – přestup!`, sub: `${l.fromStopName}${plat(ph.leg)} · směr ${l.headsign}`, tone: "warn" };
     return { title: `Přestup: ${l.line} ${inMin(ph.depInMin)}`, sub: `${l.fromStopName}${plat(ph.leg)} · směr ${l.headsign}`, tone: ph.depInMin < 1 ? "warn" : "info" };
   }
   if (ph.kind === "ride") {
@@ -144,7 +146,7 @@ export function TripSheet({ open, onClose, api, user, now, alerts, onAlerts, wal
           <div className={`rounded-2xl bg-gradient-to-br p-4 text-white shadow-card ${TONE[t.tone]}`} aria-live="polite">
             <p className="text-2xl font-extrabold leading-tight">{t.title}</p>
             <p className="mt-1 text-sm text-white/85">{t.sub}</p>
-            {ph && (ph.kind === "go" || ph.kind === "wait") && ph.depInMin < 3 && (
+            {ph && (ph.kind === "go" || ph.kind === "wait") && (ph.depInMin < 3 || ph.atStop) && (
               <button type="button" onClick={() => api.markBoarded(ph.leg)} className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-white/20 px-3 py-2 text-sm font-bold">
                 <Check className="h-4 w-4" /> Už jedu
               </button>

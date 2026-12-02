@@ -438,6 +438,11 @@ export function BrnoGoApp() {
         detour={settings.detour}
         style={settings.travelStyle}
         onStyleChange={(s) => update({ travelStyle: s })}
+        onRide={(c, target, walk) => {
+          // chůze na zastávku: z bodu na mapě už je v hledání, od mé zastávky jako u cílů
+          tripApi.start(c, target, walk > 0 ? walk + settings.exitBufferMin : c.legs[0].fromStopId === selected?.stop.id ? walkMin : settings.exitBufferMin);
+          setSheet("trip");
+        }}
       />
       <BottomSheet open={sheet === "import"} onClose={() => (setIncoming(null), closeSheet())} title="Sdílená místa">
         {typeof navigator !== "undefined" && /iPhone|iPad/.test(navigator.userAgent) && !window.matchMedia("(display-mode: standalone)").matches && (
