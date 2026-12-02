@@ -3,6 +3,7 @@
 import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { subscribeVehicles } from "../liveStore";
 import type { StreamVehicle } from "../liveVehicles";
+import { MotionModel } from "./liveMotion";
 import { MODE_COLOR, NIGHT_COLOR } from "./runtime";
 import { FONT_B } from "./style";
 
@@ -94,38 +95,28 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): () 
     paint: { "text-color": "#fff" },
   });
 
-  /** zobrazované polohy (animované) */
-  const shown = new Map<number, { lat: number; lon: number; fromLat: number; fromLon: number; toLat: number; toLon: number; v: StreamVehicle }>();
-  let t0 = 0;
+  // plynulý pohyb po trase mezi hlášeními (viz liveMotion), vykreslení ~12× za sekundu
+  const model = new MotionModel();
   let raf = 0;
-  const DUR = 1500;
-  const render = () => {
-    const k = Math.min(1, (performance.now() - t0) / DUR);
-    const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-    const features: GeoJSON.Feature[] = [];
-    for (const [id, s] of shown) {
-      s.lat = s.fromLat + (s.toLat - s.fromLat) * e;
-      s.lon = s.fromLon + (s.toLon - s.fromLon) * e;
-      features.push({ type: "Feature", properties: { id, line: s.v.line, icon: iconFor(s.v), bearing: s.v.bearing }, geometry: { type: "Point", coordinates: [s.lon, s.lat] } });
-    }
+  let last = performance.now();
+  let lastDraw = 0;
+  const frame = (ts: number) => {
+    raf = requestAnimationFrame(frame);
+    if (ts - lastDraw < 80) return;
+    const dt = Math.min(1, (ts - last) / 1000);
+    last = ts;
+    lastDraw = ts;
+    const features: GeoJSON.Feature[] = model.step(dt).map((x) => ({
+      type: "Feature",
+      properties: { id: x.id, line: x.v.line, icon: iconFor(x.v), bearing: x.bearing },
+      geometry: { type: "Point", coordinates: [x.lon, x.lat] },
+    }));
     (map.getSource("vozy") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
-    raf = k < 1 ? requestAnimationFrame(render) : 0;
   };
+  raf = requestAnimationFrame(frame);
 
   const unsubscribe = subscribeVehicles((all) => {
-    const seen = new Set<number>();
-    for (const v of all.values()) {
-      if (lines && !lines.has(v.line.toUpperCase())) continue;
-      seen.add(v.id);
-      const s = shown.get(v.id);
-      // velký skok (vůz se objevil jinde, např. po výjezdu z vozovny) bez animace
-      const jump = !s || Math.abs(s.lat - v.lat) + Math.abs(s.lon - v.lon) > 0.01;
-      if (!s || jump) shown.set(v.id, { lat: v.lat, lon: v.lon, fromLat: v.lat, fromLon: v.lon, toLat: v.lat, toLon: v.lon, v });
-      else Object.assign(s, { fromLat: s.lat, fromLon: s.lon, toLat: v.lat, toLon: v.lon, v });
-    }
-    for (const id of shown.keys()) if (!seen.has(id)) shown.delete(id);
-    t0 = performance.now();
-    if (!raf) raf = requestAnimationFrame(render);
+    model.update([...all.values()].filter((v) => !lines || lines.has(v.line.toUpperCase())));
   });
 
   return () => {

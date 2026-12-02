@@ -113,7 +113,7 @@ export function MapPicker({ initial, position, onPick, onCancel, stops, confirmT
               <div className="flex gap-1 rounded-full bg-card/95 px-2 py-1 text-[10px] font-bold shadow-card">
                 {[...REACH_BANDS].reverse().map((b) => (
                   <span key={b.min} className="flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: b.light }} /> {b.label}
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: b.color }} /> {b.label}
                   </span>
                 ))}
               </div>
