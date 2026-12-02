@@ -326,6 +326,24 @@ function crowd(): number {
   return Math.max(0, Math.round(rand(0, 8) * peak + rand(0, 1.5)));
 }
 
+/** výška a azimut slunce (rad, azimut od severu po směru hodin) – přibližný výpočet NOAA */
+function sunPosition(d: Date, lat: number, lon: number): { alt: number; az: number } {
+  const rad = Math.PI / 180;
+  const day = d.getTime() / 86_400_000 - 10_957.5; // dny od J2000
+  const g = (357.529 + 0.98560028 * day) * rad;
+  const q = 280.459 + 0.98564736 * day;
+  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
+  const e = (23.439 - 0.00000036 * day) * rad;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const gmst = (18.697374558 + 24.06570982441908 * day) % 24;
+  const ha = ((gmst * 15 + lon) * rad - ra);
+  const phi = lat * rad;
+  const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(ha));
+  const az = Math.atan2(-Math.sin(ha), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(ha));
+  return { alt: alt / rad, az: (az + 2 * Math.PI) % (2 * Math.PI) };
+}
+
 // ---- poloha článků na trase ---------------------------------------------------------------
 interface Placed {
   x: number;
@@ -450,6 +468,8 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
   }
 
   const vehicles = new Map<number, VehObj>();
+  /** počátek vykreslení u středu mapy (přesnost float32 v GPU – jinak se modely chvějí) */
+  let ox = 0, oy = 0;
   const visits = new Map<string, StopVisit>();
   let renderer: THREE.WebGLRenderer | null = null;
   let failed = false;
@@ -457,13 +477,29 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
   let frames: MotionFrame[] = [];
   let hl = -1;
 
+  /**
+   * Světlo podle skutečné polohy slunce nad Brnem (ne podle tmavého motivu telefonu):
+   * ze správné strany, slabší za šera, v noci svítí interiér vozů.
+   */
+  let variantNow: MapVariant = variant;
+  let lightAt = 0;
+  const applyLight = () => {
+    lightAt = Date.now();
+    const { alt, az } = sunPosition(new Date(), ANCHOR.lat, ANCHOR.lon);
+    const day = Math.max(0, Math.min(1, (alt + 4) / 14)); // −4° tma … +10° plný den
+    const dark = variantNow === "noc" ? 0.85 : 1; // v tmavé mapě o něco méně svítivé
+    hemi.intensity = (0.55 + 1.65 * day) * dark;
+    sun.intensity = (0.15 + 1.75 * day) * dark;
+    const h = Math.max(0.15, Math.sin((Math.max(alt, 5) * Math.PI) / 180));
+    // azimut od severu po směru hodin → x východ, y sever; světlo míří od slunce
+    sun.position.set(Math.sin(az), Math.cos(az), h * 2.2);
+    const lit = 1 - day;
+    glassMat.emissive.set(lit > 0.05 ? 0xffd78a : 0x000000);
+    glassMat.emissiveIntensity = 0.6 * lit;
+  };
   const applyVariant = (v: MapVariant) => {
-    const night = v === "noc";
-    hemi.intensity = night ? 0.7 : 2.2;
-    sun.intensity = night ? 0.4 : 1.8;
-    // v noci svítí interiér
-    glassMat.emissive.set(night ? 0xffd78a : 0x000000);
-    glassMat.emissiveIntensity = night ? 0.55 : 0;
+    variantNow = v;
+    applyLight();
   };
   applyVariant(variant);
 
@@ -510,8 +546,12 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
   function simulate(dt: number, now: number) {
     const center = map.getCenter();
     const [cx, cy] = toLocal(center.lat, center.lng);
+    ox = Math.round(cx / 50) * 50;
+    oy = Math.round(cy / 50) * 50;
     const live = new Set<number>();
     for (const f of frames) {
+      // bez trasy (ještě se stahuje) zůstane ikona – hrubá GPS poloha a směr by vůz postavily vedle koleje
+      if (!f.track) continue;
       const [x, y] = toLocal(f.lat, f.lon);
       if (Math.hypot(x - cx, y - cy) > RADIUS) continue;
       live.add(f.id);
@@ -533,7 +573,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       o.placed = placeSections(f, o.spec);
       o.placed.forEach((p, i) => {
         const m = o!.sections[i];
-        m.position.set(p.x, p.y, 0);
+        m.position.set(p.x - ox, p.y - oy, 0);
         m.rotation.set(0, 0, p.rot - Math.PI / 2);
       });
       stopLogic(f, o, now, dt);
@@ -551,7 +591,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     marker.visible = !!h && h.placed.length > 0;
     if (h && h.placed.length) {
       const p = h.placed[0];
-      marker.position.set(p.x, p.y, h.spec.height + 4.2 + Math.sin(now / 300) * 0.5);
+      marker.position.set(p.x - ox, p.y - oy, h.spec.height + 4.2 + Math.sin(now / 300) * 0.5);
     }
     stepPeople(dt, now, live);
   }
@@ -672,7 +712,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
         const bob = walking ? Math.abs(Math.sin(p.phase)) * 0.06 : 0;
         // nastupující se při vstupu do dveří zmenšuje (zmizí uvnitř), ostatní jen mizí
         const sc = 1.15 * Math.max(0.05, Math.min(1, p.alpha));
-        tmp.position.set(p.x, p.y, bob);
+        tmp.position.set(p.x - ox, p.y - oy, bob);
         tmp.rotation.set(0, 0, p.heading - Math.PI / 2 + (walking ? Math.sin(p.phase) * 0.06 : 0));
         tmp.scale.set(sc, sc, sc);
         tmp.updateMatrix();
@@ -709,9 +749,10 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       const now = performance.now();
       const dt = Math.min(0.25, (now - lastT) / 1000);
       lastT = now;
+      if (Date.now() - lightAt > 60_000) applyLight();
       simulate(dt, Date.now());
       const m = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix as unknown as number[]);
-      const local = new THREE.Matrix4().makeTranslation(OX, OY, 0).scale(new THREE.Vector3(U, -U, U));
+      const local = new THREE.Matrix4().makeTranslation(OX + ox * U, OY - oy * U, 0).scale(new THREE.Vector3(U, -U, U));
       camera.projectionMatrix = m.multiply(local);
       renderer.resetState();
       renderer.render(scene, camera);

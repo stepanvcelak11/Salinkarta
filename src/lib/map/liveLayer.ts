@@ -151,7 +151,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     lastDraw = ts;
     const features: GeoJSON.Feature[] = frames.map((x) => ({
       type: "Feature",
-      properties: { id: x.id, line: x.v.line, icon: iconFor(x.v), bearing: x.bearing, color: ICONS[iconFor(x.v).slice(4) as keyof typeof ICONS] },
+      properties: { id: x.id, line: x.v.line, icon: iconFor(x.v), bearing: x.bearing, t: x.track ? 1 : 0, color: ICONS[iconFor(x.v).slice(4) as keyof typeof ICONS] },
       geometry: { type: "Point", coordinates: [x.lon, x.lat] },
     }));
     (map.getSource("vozy") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
@@ -167,18 +167,23 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   const show3d = (on: boolean) => {
     if (!map.getLayer("vozy")) return;
     const z = 15;
-    map.setPaintProperty("vozy", "icon-opacity", on ? ["step", ["zoom"], 1, z, 0] : 1);
+    // ve 3D je místo ikony model – jen u vozů, které už jedou po své trase (t = 1)
+    const modeled = ["==", ["get", "t"], 1];
+    map.setPaintProperty("vozy", "icon-opacity", on ? ["step", ["zoom"], 1, z, ["case", modeled, 0, 1]] : 1);
     // číslo linky zůstane nad vozem, jen s obrysem v barvě linky místo ikony
-    map.setPaintProperty("vozy", "text-halo-color", on ? ["step", ["zoom"], "rgba(0,0,0,0)", z, ["get", "color"]] : "rgba(0,0,0,0)");
-    map.setPaintProperty("vozy", "text-halo-width", on ? ["step", ["zoom"], 0, z, 2.2] : 0);
+    map.setPaintProperty("vozy", "text-halo-color", on ? ["step", ["zoom"], "rgba(0,0,0,0)", z, ["case", modeled, ["get", "color"], "rgba(0,0,0,0)"]] : "rgba(0,0,0,0)");
+    map.setPaintProperty("vozy", "text-halo-width", on ? ["step", ["zoom"], 0, z, ["case", modeled, 2.2, 0]] : 0);
     map.setPaintProperty("vozy-hl", "circle-opacity", on ? ["step", ["zoom"], 0.45, z, 0] : 0.45);
     map.setPaintProperty("vozy-hl", "circle-stroke-opacity", on ? ["step", ["zoom"], 1, z, 0] : 1);
     if (three && map.getLayer("vozy-3d")) map.setLayoutProperty("vozy-3d", "visibility", on ? "visible" : "none");
   };
   let loading: Promise<void> | null = null;
+  // 3D modely (three.js) si stáhni dopředu, ať je přepnutí do 3D okamžité
+  const prefetch = window.setTimeout(() => void import("./vehicles3d").catch(() => {}), 4000);
   let disposed = false;
   const handle = (() => {
     disposed = true;
+    clearTimeout(prefetch);
     clearInterval(jamTimer);
     unsubscribe();
     if (raf) cancelAnimationFrame(raf);

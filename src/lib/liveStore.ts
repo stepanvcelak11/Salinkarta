@@ -29,8 +29,44 @@ function notify() {
   }, 400);
 }
 
+/** první vykreslení hned ze serverového snímku (stream doplní další várky) */
+let seeding: Promise<void> | null = null;
+let seededAt = 0;
+let seedTries = 0;
+let seedRetry: ReturnType<typeof setTimeout> | null = null;
+function seed() {
+  if (seeding || seedRetry || Date.now() - seededAt < 20_000) return;
+  seeding = fetch("/api/vehicles")
+    .then((r) => (r.ok ? (r.json() as Promise<{ v: [number, string, StreamVehicle["mode"], number, number, number, number, number | null, number | null, 0 | 1, number][] }>) : null))
+    .then((b) => {
+      if (!b) return;
+      // server se teprve rozbíhá (studený start) – zkus to za chvíli znovu
+      if (!b.v.length) {
+        if (seedTries++ < 3)
+          seedRetry = setTimeout(() => {
+            seedRetry = null;
+            if (listeners.size && !vehicles.size) seed();
+          }, 2500);
+        return;
+      }
+      seededAt = Date.now();
+      seedTries = 0;
+      let added = false;
+      for (const [id, line, mode, lat, lon, bearing, delayMin, lastU, finalU, lf, updated] of b.v) {
+        const have = vehicles.get(id);
+        if (have && have.updated >= updated) continue;
+        vehicles.set(id, { id, line, mode, lat, lon, bearing, delayMin, lastU, finalU, lowFloor: lf === 1, inactive: false, updated });
+        added = true;
+      }
+      if (added) notify();
+    })
+    .catch(() => {})
+    .finally(() => (seeding = null));
+}
+
 function open() {
   if (ws || typeof WebSocket === "undefined" || document.visibilityState === "hidden") return;
+  seed();
   try {
     ws = new WebSocket(STREAM_URL);
   } catch {
