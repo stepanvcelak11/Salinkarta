@@ -3,9 +3,34 @@
 import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { subscribeVehicles } from "../liveStore";
 import type { StreamVehicle } from "../liveVehicles";
-import { MotionModel } from "./liveMotion";
+import { MotionModel, type JamRange, type Profiles } from "./liveMotion";
 import { MODE_COLOR, NIGHT_COLOR } from "./runtime";
 import { FONT_B } from "./style";
+
+// naučené tempo úseků (jednou) a kolony (každé 2 min) – sdílené pro všechny mapy
+let profilesP: Promise<Profiles | null> | null = null;
+let jamsAt = 0;
+let jamsP: Promise<JamRange[]> | null = null;
+function loadMotionData(model: MotionModel) {
+  profilesP ??= fetch("/map/pohyb.json")
+    .then((r) => (r.ok ? (r.json() as Promise<{ segments: Profiles }>) : null))
+    .then((b) => b?.segments ?? null)
+    .catch(() => null);
+  profilesP.then((p) => model.setProfiles(p));
+  if (!jamsP || Date.now() - jamsAt > 2 * 60_000) {
+    jamsAt = Date.now();
+    jamsP = fetch("/api/traffic")
+      .then((r) => (r.ok ? (r.json() as Promise<{ jams: { line?: [number, number][]; speedKmh: number; level: number }[] }>) : null))
+      .then((b) =>
+        (b?.jams ?? [])
+          .filter((j) => j.line && j.line.length > 1)
+          // rychlost v koloně proti běžným ~25 km/h ve městě
+          .map((j) => ({ line: j.line!, slow: Math.max(0.15, Math.min(0.9, (j.speedKmh || 3) / 25)) })),
+      )
+      .catch(() => []);
+  }
+  jamsP.then((j) => model.setJams(j));
+}
 
 /** Ikona vozu: kolečko s „nosem“ ve směru jízdy (kreslené do canvasu, 2× hustota). */
 function vehicleIcon(color: string): { width: number; height: number; data: Uint8ClampedArray } {
@@ -97,6 +122,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): () 
 
   // plynulý pohyb po trase mezi hlášeními (viz liveMotion), vykreslení ~12× za sekundu
   const model = new MotionModel();
+  loadMotionData(model);
   let raf = 0;
   let last = performance.now();
   let lastDraw = 0;
@@ -115,11 +141,13 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): () 
   };
   raf = requestAnimationFrame(frame);
 
+  const jamTimer = setInterval(() => loadMotionData(model), 2 * 60_000);
   const unsubscribe = subscribeVehicles((all) => {
     model.update([...all.values()].filter((v) => !lines || lines.has(v.line.toUpperCase())));
   });
 
   return () => {
+    clearInterval(jamTimer);
     unsubscribe();
     if (raf) cancelAnimationFrame(raf);
   };

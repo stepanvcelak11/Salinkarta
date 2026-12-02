@@ -88,6 +88,8 @@ export async function getTraffic(): Promise<TrafficResponse> {
         lat,
         lon,
         reportedAt: at,
+        // tvar kolony ve směru jízdy (pro zpomalení vozů MHD v mapě)
+        line: path.map(([x, y]) => [Math.round(y * 1e5) / 1e5, Math.round(x * 1e5) / 1e5] as [number, number]),
       });
     }
     return {

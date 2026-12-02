@@ -2,49 +2,82 @@
 
 /**
  * Plynulý pohyb vozů mezi hlášeními polohy (stream hlásí polohu jen jednou za ~10–20 s).
- * Každý vůz „jede“ po své trase (koleje/silnice z /api/tracks) rychlostí podle jízdního řádu,
- * na zastávkách chvíli stojí a s každým novým hlášením se jen plynule dorovná ke skutečnosti.
+ *
+ * Každý vůz „jede“ po své trase (koleje/silnice z /api/tracks). Kolik času stráví na kterém
+ * kousku úseku mezi zastávkami, říká „tempo“ úseku:
+ *   • naučené z dlouhé nahrávky skutečných jízd (public/map/pohyb.json) – obsahuje stání
+ *     v zastávkách, čekání na semaforech i pomalé oblouky,
+ *   • jinak odvozené z jízdního řádu (rovnoměrná jízda + stání v zastávce).
+ * Za jízdy se tempo přizpůsobuje: jak rychle jede tenhle vůz proti očekávání, jak rychle
+ * před chvílí projely stejný úsek jiné vozy (kolona, výluka semaforu) a hlášené kolony.
+ * Každé nové hlášení polohu jen plynule dorovná.
  */
 import type { StreamVehicle } from "../liveVehicles";
 
-interface Track {
+export interface Track {
   pts: [number, number][];
-  stops: { d: number; t: number; name: string }[];
+  stops: { d: number; t: number; name: string; id?: string }[];
 }
+
+/** počet dílků úseku mezi zastávkami v naučeném tempu */
+export const BINS = 8;
+
+export interface MotionOptions {
+  /** stání v zastávce (s), když tempo není naučené */
+  dwell: number;
+  /** o kolik je hlášená poloha stará (s) – ukazuje se o tolik dopředu */
+  latency: number;
+  /** nejdéle dopředu bez nového hlášení (s) */
+  maxAhead: number;
+  /** používat naučené tempo úseků */
+  useProfiles: boolean;
+  /** učit se za jízdy z ostatních vozů na stejném úseku */
+  segmentLearning: boolean;
+}
+
+export const DEFAULT_MOTION: MotionOptions = { dwell: 18, latency: 6, maxAhead: 45, useProfiles: true, segmentLearning: true };
+
+/** naučené tempo: segKey → sekundy strávené v každém z BINS dílků úseku */
+export type Profiles = Record<string, number[]>;
+
 interface PreparedTrack {
-  /** body v metrech (lokální rovina) */
   xy: [number, number][];
   cum: number[];
-  stops: { d: number; t: number }[];
+  stops: { d: number; t: number; id: string }[];
   lat0: number;
   lon0: number;
   kx: number;
 }
 
 const M = 111_320;
-/** jak dlouho vůz stojí na zastávce (s) */
-const DWELL = 18;
-/** odhad stáří hlášené polohy (s) – poloha z vozu chvíli putuje přes dispečink */
-const LATENCY = 6;
-/** nejdéle dopředu bez nového hlášení (s) */
-const MAX_AHEAD = 45;
 
+export const segKeyOf = (a: string, b: string) => `${a}>${b}`;
 const trackKey = (v: StreamVehicle) => (v.lastU !== null && v.finalU !== null ? `${v.line}:${v.lastU}:${v.finalU}` : null);
 
 // ---- trasy (sdílená cache, dávkové stahování) ----------------------------------------------
+type TrackSource = (keys: string[]) => Promise<Record<string, Track | null>>;
+let source: TrackSource = async (keys) => {
+  const r = await fetch(`/api/tracks?k=${encodeURIComponent(keys.join(","))}`);
+  return ((await r.json()) as { tracks: Record<string, Track | null> }).tracks;
+};
+/** pro testy/přehrávání: odkud brát trasy */
+export function setTrackSource(fn: TrackSource) {
+  source = fn;
+}
+
 const tracks = new Map<string, PreparedTrack | null>();
 const pending = new Set<string>();
 let queue = new Set<string>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
-function prepare(t: Track): PreparedTrack | null {
+export function prepare(t: Track): PreparedTrack | null {
   if (t.pts.length < 2) return null;
   const [lat0, lon0] = t.pts[0];
   const kx = M * Math.cos((lat0 * Math.PI) / 180);
   const xy = t.pts.map(([la, lo]) => [(lo - lon0) * kx, (la - lat0) * M] as [number, number]);
   const cum = [0];
   for (let i = 1; i < xy.length; i++) cum.push(cum[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
-  return { xy, cum, stops: t.stops.map((s) => ({ d: s.d, t: s.t })), lat0, lon0, kx };
+  return { xy, cum, stops: t.stops.map((s) => ({ d: s.d, t: s.t, id: s.id ?? s.name })), lat0, lon0, kx };
 }
 
 function request(key: string) {
@@ -61,9 +94,8 @@ async function flush() {
     const chunk = keys.slice(i, i + 60);
     chunk.forEach((k) => pending.add(k));
     try {
-      const r = await fetch(`/api/tracks?k=${encodeURIComponent(chunk.join(","))}`);
-      const body = (await r.json()) as { tracks: Record<string, Track | null> };
-      for (const k of chunk) tracks.set(k, body.tracks[k] ? prepare(body.tracks[k]!) : null);
+      const got = await source(chunk);
+      for (const k of chunk) tracks.set(k, got[k] ? prepare(got[k]!) : null);
     } catch {
       // zkusí se znovu při dalším hlášení
     } finally {
@@ -72,8 +104,15 @@ async function flush() {
   }
 }
 
+/** pro přehrávání: počkej, až se stáhnou všechny požadované trasy */
+export async function flushTracks() {
+  if (flushTimer) clearTimeout(flushTimer);
+  await flush();
+}
+export const trackFor = (key: string) => tracks.get(key) ?? null;
+
 // ---- geometrie trasy ---------------------------------------------------------------------
-function project(t: PreparedTrack, lat: number, lon: number): { s: number; off: number } {
+export function project(t: PreparedTrack, lat: number, lon: number): { s: number; off: number } {
   const x = (lon - t.lon0) * t.kx, y = (lat - t.lat0) * M;
   let best = { s: 0, off: Infinity };
   for (let i = 1; i < t.xy.length; i++) {
@@ -98,34 +137,40 @@ function pointAt(t: PreparedTrack, s: number): { lat: number; lon: number; beari
   return { lat: t.lat0 + y / M, lon: t.lon0 + x / t.kx, bearing: (Math.atan2(bx - ax, by - ay) * 180) / Math.PI };
 }
 
-/** plánovaná rychlost na úseku, kde je vůz (m/s) */
-function schedSpeed(t: PreparedTrack, s: number, DWELL: number): number {
-  for (let k = 1; k < t.stops.length; k++) {
-    if (s <= t.stops[k].d) {
-      const len = t.stops[k].d - t.stops[k - 1].d;
-      const sec = Math.max(25, (t.stops[k].t - t.stops[k - 1].t) * 60 - DWELL);
-      return Math.max(3, Math.min(17, len / sec));
-    }
-  }
-  return 6;
+// ---- tempo úseků -------------------------------------------------------------------------
+/** tempo úseku k → k+1: sekundy v každém dílku (naučené, jinak z jízdního řádu) */
+function paceOf(t: PreparedTrack, k: number, o: MotionOptions, profiles: Profiles | null): number[] {
+  const a = t.stops[k], b = t.stops[k + 1];
+  const learned = o.useProfiles && profiles ? profiles[segKeyOf(a.id, b.id)] : undefined;
+  if (learned && learned.length === BINS) return learned;
+  const len = Math.max(1, b.d - a.d);
+  const sec = Math.max(25, (b.t - a.t) * 60 - o.dwell);
+  const v = Math.max(3, Math.min(17, len / sec));
+  const p = new Array<number>(BINS).fill(len / BINS / v);
+  p[BINS - 1] += o.dwell; // stání na konci úseku = v zastávce
+  return p;
 }
 
-/**
- * Kam vůz dojel za `dt` sekund od hlášení v bodě s: jede plánovou rychlostí (příp. upravenou
- * podle skutečně ujeté dráhy), na každé zastávce postojí.
- */
-function advance(t: PreparedTrack, s: number, dt: number, factor: number, dwellLeft: number, DWELL: number): number {
-  let time = dt - dwellLeft;
-  if (time <= 0) return s;
+/** Kde bude vůz za dt sekund od bodu s (tempo úseků, násobič rychlosti, zpomalení v kolonách). */
+function advance(t: PreparedTrack, s: number, dt: number, speed: (k: number, d: number) => number, o: MotionOptions, profiles: Profiles | null): number {
+  let time = dt;
   const end = t.cum[t.cum.length - 1];
-  for (let guard = 0; guard < 12 && time > 0 && s < end; guard++) {
-    const next = t.stops.find((st) => st.d > s + 3);
-    const v = schedSpeed(t, s, DWELL) * factor;
-    const target = next ? next.d : end;
-    const need = (target - s) / v;
-    if (need >= time) return s + v * time;
-    s = target;
-    time -= need + DWELL;
+  let k = 0;
+  while (k < t.stops.length - 2 && t.stops[k + 1].d <= s) k++;
+  for (let guard = 0; guard < 60 && time > 0 && s < end; guard++) {
+    const a = t.stops[k], b = t.stops[k + 1];
+    if (!b) break;
+    const len = Math.max(1, b.d - a.d);
+    const pace = paceOf(t, k, o, profiles);
+    const bin = Math.min(BINS - 1, Math.max(0, Math.floor(((s - a.d) / len) * BINS)));
+    const binEnd = a.d + ((bin + 1) * len) / BINS;
+    const remain = Math.max(0, binEnd - s);
+    const secPerM = pace[bin] / (len / BINS) / speed(k, s);
+    const need = remain * secPerM;
+    if (need >= time) return s + time / secPerM;
+    time -= need;
+    s = binEnd + 0.01;
+    if (bin === BINS - 1) k++;
   }
   return Math.min(s, end);
 }
@@ -134,7 +179,6 @@ function advance(t: PreparedTrack, s: number, dt: number, factor: number, dwellL
 interface Motion {
   v: StreamVehicle;
   key: string | null;
-  /** zobrazená poloha */
   lat: number;
   lon: number;
   bearing: number;
@@ -142,24 +186,75 @@ interface Motion {
   s: number | null;
   obsS: number | null;
   obsAt: number;
-  /** od kdy vůz stojí na místě (ms) */
   stillSince: number | null;
-  /** poměr skutečné / plánované rychlosti */
+  /** poměr skutečné / očekávané rychlosti tohoto vozu */
   factor: number;
   lastLat: number;
   lastLon: number;
 }
 
+/** Úsek s kolonou: rozsah na trase a poměr rychlosti v koloně. */
+export interface JamRange {
+  line: [number, number][];
+  /** poměr rychlosti (0–1) */
+  slow: number;
+}
+
 export class MotionModel {
   private m = new Map<number, Motion>();
-  constructor(
-    private dwell = DWELL,
-    private latency = LATENCY,
-  ) {}
+  private o: MotionOptions;
+  private profiles: Profiles | null = null;
+  /** živé tempo úseků: segKey → { poměr skutečné/očekávané rychlosti, čas } */
+  private seg = new Map<string, { f: number; at: number }>();
+  private jams: JamRange[] = [];
+  private jamCache = new Map<string, { k: number; from: number; to: number; slow: number }[]>();
+
+  constructor(o: Partial<MotionOptions> = {}) {
+    this.o = { ...DEFAULT_MOTION, ...o };
+  }
+
+  setProfiles(p: Profiles | null) {
+    this.profiles = p;
+  }
+
+  /** hlášené kolony (Waze) – vozy v nich zpomalí (jen autobusy a trolejbusy) */
+  setJams(j: JamRange[]) {
+    this.jams = j;
+    this.jamCache.clear();
+  }
+
+  private jamRanges(key: string, t: PreparedTrack, mode: StreamVehicle["mode"]) {
+    if (mode === "tram" || !this.jams.length) return [];
+    let r = this.jamCache.get(key);
+    if (r) return r;
+    r = [];
+    for (const j of this.jams) {
+      // body kolony, které leží na trase (do 15 m), určí rozsah; směr podle pořadí bodů
+      const on = j.line.map(([la, lo]) => project(t, la, lo)).filter((p) => p.off < 15);
+      if (on.length < 2 || on[on.length - 1].s <= on[0].s) continue;
+      r.push({ k: 0, from: on[0].s, to: on[on.length - 1].s, slow: j.slow });
+    }
+    this.jamCache.set(key, r);
+    return r;
+  }
+
+  private speedFn(st: Motion, t: PreparedTrack, now: number) {
+    const jams = st.key ? this.jamRanges(st.key, t, st.v.mode) : [];
+    return (k: number, s: number) => {
+      let f = st.factor;
+      if (this.o.segmentLearning) {
+        const a = t.stops[k], b = t.stops[k + 1];
+        const live = a && b ? this.seg.get(segKeyOf(a.id, b.id)) : undefined;
+        // čerstvá zkušenost jiných vozů z tohoto úseku (posledních 15 min)
+        if (live && now - live.at < 15 * 60_000) f = 0.5 * f + 0.5 * live.f;
+      }
+      for (const j of jams) if (s >= j.from && s <= j.to) f = Math.min(f, j.slow);
+      return Math.max(0.15, f);
+    };
+  }
 
   /** nové hlášení poloh */
-  update(list: Iterable<StreamVehicle>) {
-    const now = Date.now();
+  update(list: Iterable<StreamVehicle>, now = Date.now()) {
     const seen = new Set<number>();
     for (const v of list) {
       seen.add(v.id);
@@ -185,16 +280,30 @@ export class MotionModel {
           const p = project(t, v.lat, v.lon);
           if (p.off < 60) {
             const age = (now - st.obsAt) / 1000;
-            // skutečná rychlost proti plánu (když vůz mezi hlášeními jel)
-            if (st.obsS !== null && moved && age > 4 && p.s > st.obsS) {
-              const planned = advance(t, st.obsS, age, 1, 0, this.dwell) - st.obsS;
-              if (planned > 5) st.factor = Math.max(0.5, Math.min(1.6, 0.6 * st.factor + 0.4 * ((p.s - st.obsS) / planned)));
+            if (st.obsS !== null && moved && age > 4 && age < 90 && p.s > st.obsS) {
+              // jak rychle vůz skutečně jel proti očekávání (bez vlastního násobiče)
+              const planned = advance(t, st.obsS, age, () => 1, this.o, this.profiles) - st.obsS;
+              if (planned > 5) {
+                const ratio = Math.max(0.2, Math.min(2.5, (p.s - st.obsS) / planned));
+                st.factor = Math.max(0.4, Math.min(1.8, 0.6 * st.factor + 0.4 * ratio));
+                if (this.o.segmentLearning) {
+                  let k = 0;
+                  while (k < t.stops.length - 2 && t.stops[k + 1].d <= st.obsS) k++;
+                  const a = t.stops[k], b = t.stops[k + 1];
+                  if (a && b) {
+                    const sk = segKeyOf(a.id, b.id);
+                    const prev = this.seg.get(sk);
+                    const f = prev && now - prev.at < 15 * 60_000 ? 0.5 * prev.f + 0.5 * ratio : ratio;
+                    this.seg.set(sk, { f, at: now });
+                  }
+                }
+              }
             }
             st.obsS = p.s;
             if (st.s === null) st.s = p.s;
           } else st.obsS = null;
         }
-        st.obsAt = now - this.latency * 1000;
+        st.obsAt = now - this.o.latency * 1000;
       }
       st.stillSince = moved ? null : (st.stillSince ?? now);
       st.lastLat = v.lat;
@@ -205,17 +314,16 @@ export class MotionModel {
   }
 
   /** posun animace; vrací body k vykreslení */
-  step(dtSec: number): { id: number; v: StreamVehicle; lat: number; lon: number; bearing: number }[] {
-    const now = Date.now();
+  step(dtSec: number, now = Date.now()): { id: number; v: StreamVehicle; lat: number; lon: number; bearing: number }[] {
     const out: { id: number; v: StreamVehicle; lat: number; lon: number; bearing: number }[] = [];
     const k = Math.min(1, dtSec / 0.9);
     for (const [id, st] of this.m) {
       const t = st.key ? tracks.get(st.key) : null;
       if (t && st.obsS !== null && st.s !== null) {
-        const age = Math.min(MAX_AHEAD, (now - st.obsAt) / 1000);
+        const age = Math.min(this.o.maxAhead, (now - st.obsAt) / 1000);
         // poloha se nezměnila déle než půl minuty → vůz opravdu stojí (konečná, kolona)
         const still = st.stillSince ? (now - st.stillSince) / 1000 : 0;
-        const target = still > 30 ? st.obsS : advance(t, st.obsS, age, st.factor, 0, this.dwell);
+        const target = still > 30 ? st.obsS : advance(t, st.obsS, age, this.speedFn(st, t, now), this.o, this.profiles);
         const diff = target - st.s;
         // dopředu plynule; dozadu jen při velké chybě (jinak vůz počká, až ho realita dožene)
         if (diff > 0) st.s += Math.min(diff, Math.max(diff * k, 0));
@@ -225,7 +333,6 @@ export class MotionModel {
         st.lon = p.lon;
         st.bearing = p.bearing;
       } else {
-        // trasu neznáme: jen plynulý přesun k hlášené poloze
         st.lat += (st.v.lat - st.lat) * k;
         st.lon += (st.v.lon - st.lon) * k;
         st.bearing = st.v.bearing;

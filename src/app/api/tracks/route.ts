@@ -27,7 +27,7 @@ export interface Track {
   /** body tvaru [lat, lon] */
   pts: [number, number][];
   /** zastávky na trase: vzdálenost od začátku (m) a plánovaný čas od první zastávky (min) */
-  stops: { d: number; t: number; name: string }[];
+  stops: { d: number; t: number; name: string; id: string }[];
 }
 
 const AHEAD = 5;
@@ -88,7 +88,7 @@ async function buildTrack(idx: NetworkIndex, line: string, lastU: number, finalU
       for (const q of seg.slice(1)) add(q);
       // zastávka = nejbližší bod tvaru k nástupišti (konce úseků jsou zkrácené na síť)
     }
-    out.push({ d: Math.round(total), t: p.offsets[i] - p.offsets[j], name: stops[p.stops[i]].name });
+    out.push({ d: Math.round(total), t: p.offsets[i] - p.offsets[j], name: stops[p.stops[i]].name, id: stops[p.stops[i]].id });
   }
   return { pts: pts.map((q) => [Math.round(q.lat * 1e5) / 1e5, Math.round(q.lon * 1e5) / 1e5]), stops: out };
 }

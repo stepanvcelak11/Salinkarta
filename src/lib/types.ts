@@ -254,6 +254,8 @@ export interface TrafficJam extends LatLon {
   lengthM: number;
   speedKmh: number;
   reportedAt: number;
+  /** tvar kolony [lat, lon] ve směru jízdy */
+  line?: [number, number][];
 }
 
 export interface TrafficResponse {
