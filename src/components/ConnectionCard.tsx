@@ -6,7 +6,7 @@ import { useState } from "react";
 import { formatClock, formatIn } from "@/lib/time";
 import type { Connection, LatLon, Leg } from "@/lib/types";
 import { CatchBadge } from "./CatchBadge";
-import { shownWalkMinutes } from "@/lib/catch";
+import { legDelay, shownWalkMinutes } from "@/lib/catch";
 import { LineBadge } from "./LineBadge";
 
 const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
@@ -126,6 +126,27 @@ function Timeline({ connection, target }: { connection: Connection; target?: (La
   );
 }
 
+const VEHICLE_WORD: Record<Leg["mode"], string> = { tram: "Šalina", trolleybus: "Trolejbus", bus: "Autobus" };
+
+/** Živě: kde je teď vůz, kterým pojedeš. */
+function LiveLine({ vehicle, mode }: { vehicle: NonNullable<Leg["vehicle"]>; mode: Leg["mode"] }) {
+  const n = vehicle.stopsAway;
+  const where =
+    n === 0 ? "už je na zastávce" : `je u zastávky ${vehicle.lastStopName} · ${n} ${n === 1 ? "zastávka" : n < 5 ? "zastávky" : "zastávek"} před tebou`;
+  return (
+    <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-ok/10 px-2 py-1.5 text-[12px] leading-snug">
+      <span className="relative mt-1 flex h-2 w-2 shrink-0" aria-hidden>
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-ok opacity-60" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-ok" />
+      </span>
+      <span className="min-w-0">
+        <b>Živě:</b> {VEHICLE_WORD[mode]} č. {vehicle.id} {where}
+        {vehicle.lowFloor && <span className="text-muted"> · nízkopodlažní</span>}
+      </span>
+    </p>
+  );
+}
+
 /** Jeden spoj: linka, směr, odjezd, přestupy, „Stíhám to?“ a rozbalitelný detail s mapou a sdílením. */
 export function ConnectionCard({ connection, walkMin, now, user, fastest = false, showCatch = true, target = null, exitBufferMin = 0 }: Props) {
   const [open, setOpen] = useState(false);
@@ -133,7 +154,10 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
   const [shared, setShared] = useState(false);
   const first = connection.legs[0];
   const delay = first.delayMin;
-  const realDeparture = first.departure + Math.max(0, delay ?? 0) * 60_000;
+  const vehicle = first.vehicle ?? null;
+  // odhad podle skutečné polohy vozu: když je vůz dál, než by měl být, přijede později
+  const liveLate = legDelay(first);
+  const realDeparture = first.departure + Math.max(0, liveLate ?? 0) * 60_000;
   const minutesTo = (realDeparture - now) / 60_000;
   const altOrigin = connection.originWalkMin !== undefined;
   const effectiveWalk = altOrigin ? connection.originWalkMin! + exitBufferMin : walkMin;
@@ -171,12 +195,14 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
             </div>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
               <span className="text-xl font-extrabold tabular-nums">{formatClock(first.departure)}</span>
-              {delay !== null && delay > 0 && <span className="text-sm font-bold text-accent">+{delay} min</span>}
-              {delay === 0 && <span className="text-xs font-semibold text-ok">včas</span>}
+              {liveLate !== null && liveLate > 0 && <span className="text-sm font-bold text-accent">+{liveLate} min</span>}
+              {liveLate === 0 && <span className="text-xs font-semibold text-ok">včas</span>}
               <span className="text-sm text-muted">{minutesTo <= 0.5 ? (minutesTo < -1 ? "" : "odjíždí") : minutesTo > 24 * 60 ? DAY.format(first.departure) : `za ${formatIn(minutesTo)}`}</span>
             </div>
           </div>
         </div>
+
+        {vehicle && <LiveLine vehicle={vehicle} mode={first.mode} />}
 
         {/* kde nastoupit a kde vystoupit – název zastávky, ne jen konečná linky */}
         <div className="mt-2.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-0.5 text-[13px]">
@@ -222,7 +248,7 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         {showCatch ? (
           <span className="flex flex-col gap-0.5">
-            <CatchBadge departure={first.departure} delayMin={delay} walkMin={effectiveWalk} now={now} />
+            <CatchBadge departure={first.departure} delayMin={liveLate} walkMin={effectiveWalk} now={now} />
             <span className="pl-1 text-[11px] text-muted">odhad ~{shownWalkMinutes(effectiveWalk)} min na zastávku</span>
           </span>
         ) : (

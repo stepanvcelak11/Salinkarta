@@ -5,11 +5,16 @@ import { Check, LocateFixed, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { haversine } from "@/lib/geo";
 import type { LatLon, Stop } from "@/lib/types";
+import { useMapPrefs } from "./MapPrefs";
 import { VectorMap } from "./VectorMap";
 
 const BRNO_CENTER: LatLon = { lat: 49.1951, lon: 16.6068 };
 
 interface Props {
+  /** živé polohy vozů (velká mapa) */
+  showVehicles?: boolean;
+  /** další ovládací prvky přes mapu */
+  children?: React.ReactNode;
   initial: LatLon | null;
   position: LatLon | null;
   onPick: (p: LatLon) => void;
@@ -30,7 +35,8 @@ interface Props {
  * Výběr bodu na mapě: špendlík je pevně uprostřed, mapou se posouvá pod ním
  * (klepnutím na mapu se na místo přesune). Pohodlné ovládání jedním prstem.
  */
-export function MapPicker({ initial, position, onPick, onCancel, stops, confirmText = "Použít toto místo", hint, tall, zoom }: Props) {
+export function MapPicker({ initial, position, onPick, onCancel, stops, confirmText = "Použít toto místo", hint, tall, zoom, showVehicles = false, children }: Props) {
+  const live = useMapPrefs().liveVehicles && showVehicles;
   const mapRef = useRef<MlMap | null>(null);
   const start = initial ?? position ?? BRNO_CENTER;
   const [center, setCenter] = useState<LatLon>(start);
@@ -55,6 +61,7 @@ export function MapPicker({ initial, position, onPick, onCancel, stops, confirmT
         zoom={startZoom}
         stops={stops}
         user={position}
+        liveVehicles={live}
         role="application"
         label="Mapa – posuň špendlík na místo"
         onReady={({ map }) => {

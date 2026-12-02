@@ -223,19 +223,22 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
   if (!found) throw new Error("GTFS neobsahuje stop_times.txt");
 
   // stanice = zastávky sloučené podle názvu
-  const stations = new Map<string, { name: string; lat: number; lon: number; n: number; index: number }>();
+  const stations = new Map<string, { name: string; lat: number; lon: number; n: number; index: number; u: Set<number> }>();
   const stationOf = (stopId: string): string | null => {
     const s = stopById.get(stopId);
     if (!s || !Number.isFinite(s.lat) || !Number.isFinite(s.lon)) return null;
     const parent = s.parent ? stopById.get(s.parent) : undefined;
     const name = parent?.name || s.name;
     const key = slugify(name);
+    // číslo zastávky KORDIS (U1256Z1 → 1256) – podle něj se párují živé polohy vozů
+    const u = Number(/^U(\d+)/.exec(stopId)?.[1]);
     const st = stations.get(key);
     if (st) {
       st.lat += s.lat;
       st.lon += s.lon;
       st.n += 1;
-    } else stations.set(key, { name, lat: s.lat, lon: s.lon, n: 1, index: -1 });
+      if (u) st.u.add(u);
+    } else stations.set(key, { name, lat: s.lat, lon: s.lon, n: 1, index: -1, u: new Set(u ? [u] : []) });
     return key;
   };
 
@@ -290,7 +293,7 @@ export function buildNetworkFromGtfs(zip: Uint8Array, opts: GtfsBuildOptions): N
     const lon = st.lon / st.n;
     if (!inBrno({ lat, lon })) continue;
     st.index = stops.length;
-    stops.push({ id: key, name: st.name, lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)), modes: [], lines: [] });
+    stops.push({ id: key, name: st.name, lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)), modes: [], lines: [], ...(st.u.size ? { u: [...st.u].sort((a, b) => a - b) } : {}) });
   }
 
   const patterns: Pattern[] = [];

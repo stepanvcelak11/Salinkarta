@@ -4,6 +4,7 @@ import type { GeoJSONSource } from "maplibre-gl";
 import { fetchGeometry } from "@/lib/map/geometry";
 import { MODE_COLOR, NIGHT_COLOR, pillElement } from "@/lib/map/runtime";
 import type { LatLon, Mode, Platform } from "@/lib/types";
+import { useMapPrefs } from "./MapPrefs";
 import { VectorMap } from "./VectorMap";
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
 /** Malá mapa s vyznačeným nástupištěm, ze kterého spoj odjíždí, a polohou uživatele. */
 export function PlatformMap({ platform, stopName, line, mode, night, user }: Props) {
   const color = night ? NIGHT_COLOR : MODE_COLOR[mode];
+  const live = useMapPrefs().liveVehicles;
   return (
     <div>
       <VectorMap
@@ -29,6 +31,7 @@ export function PlatformMap({ platform, stopName, line, mode, night, user }: Pro
         maxBoundsZoom={17.5}
         padding={44}
         user={user}
+        liveVehicles={live && { lines: [line] }}
         label={`Mapa nástupiště zastávky ${stopName}`}
         onReady={({ map, lib }) => {
           const pl: [number, number] = [platform.lon, platform.lat];

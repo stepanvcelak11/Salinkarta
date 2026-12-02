@@ -13,6 +13,8 @@ export interface Stop extends LatLon {
   name: string;
   modes: Mode[];
   lines: string[];
+  /** čísla zastávky v systému KORDIS (pro párování živých poloh vozů) */
+  u?: number[];
 }
 
 /** Nástupiště (stanoviště) zastávky. */
@@ -59,6 +61,29 @@ export interface Leg {
   transferOfficial?: boolean;
   /** zastávky na trase úseku vč. nástupní a výstupní (pro detail a mapu) */
   path?: { name: string; lat: number; lon: number; time: number }[];
+  /** vzor trasy a pozice nástupu v něm (pro párování živé polohy vozu) */
+  patternId?: string;
+  fromPos?: number;
+  /** vůz, který tento úsek pojede – živě z polohy vozů */
+  vehicle?: LiveVehicle | null;
+}
+
+/** Konkrétní vůz na cestě k nástupní zastávce. */
+export interface LiveVehicle {
+  id: number;
+  lat: number;
+  lon: number;
+  bearing: number;
+  delayMin: number;
+  /** kolik zastávek před nástupní zastávkou je (0 = už je u ní) */
+  stopsAway: number;
+  /** poslední zastávka, kterou projel */
+  lastStopName: string;
+  lowFloor: boolean;
+  /** odhad příjezdu na nástupní zastávku (epoch ms) */
+  etaMs: number;
+  /** čas poslední polohy (epoch ms) */
+  updated: number;
 }
 
 export interface Connection {

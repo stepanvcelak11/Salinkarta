@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronDown, Gauge, LayoutGrid, MapPin, Minus, Navigation, Plus, RotateCcw, Save, Star, Ticket, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Gauge, LayoutGrid, Map as MapIcon, MapPin, Minus, Navigation, Plus, RotateCcw, Save, Star, Ticket, Trash2, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useApi } from "@/hooks/useApi";
 import { PRESET_TARGETS, SIMULATED_PLACES } from "@/lib/places";
@@ -42,7 +42,21 @@ function NumberField({ label, value, step, min, max, suffix, onChange }: { label
   );
 }
 
-type SectionId = "cile" | "lista" | "salinkarta" | "cestovani" | "zastavky" | "poloha";
+type SectionId = "cile" | "lista" | "salinkarta" | "cestovani" | "zastavky" | "poloha" | "mapa";
+
+function Switch({ checked, onChange, title, hint }: { checked: boolean; onChange: (v: boolean) => void; title: string; hint: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="flex w-full items-start gap-3 rounded-xl bg-card-2 p-3 text-left">
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold">{title}</span>
+        <span className="mt-0.5 block text-xs text-muted">{hint}</span>
+      </span>
+      <span className={`mt-0.5 flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${checked ? "bg-ok" : "bg-line"}`} aria-hidden>
+        <span className={`h-5 w-5 rounded-full bg-white shadow transition ${checked ? "translate-x-5" : ""}`} />
+      </span>
+    </button>
+  );
+}
 
 function Section({ id, open, onToggle, Icon, title, summary, children }: { id: SectionId; open: boolean; onToggle: (id: SectionId) => void; Icon: typeof Star; title: string; summary: string; children: ReactNode }) {
   return (
@@ -400,6 +414,28 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
               ))}
             </select>
           </label>
+        </Section>
+
+        <Section
+          id="mapa"
+          open={openSec === "mapa"}
+          onToggle={toggle}
+          Icon={MapIcon}
+          title="Mapa"
+          summary={[draft.liveVehicles ? "živé vozy" : "bez vozů", draft.reachMap ? "dojezdová mapa" : null].filter(Boolean).join(" · ")}
+        >
+          <Switch
+            checked={draft.liveVehicles}
+            onChange={(v) => setDraft((d) => ({ ...d, liveVehicles: v }))}
+            title="Živé polohy vozů"
+            hint="Šaliny, trolejbusy a busy se v mapách hýbou podle skutečné polohy (aktualizace ~10 s)."
+          />
+          <Switch
+            checked={draft.reachMap}
+            onChange={(v) => setDraft((d) => ({ ...d, reachMap: v }))}
+            title="Dojezdová mapa „Kam to stihnu?“"
+            hint="Ve velké mapě přibude tlačítko, které obarví, kam se odsud dostaneš za 10, 20 a 30 minut."
+          />
         </Section>
 
         <section className="rounded-xl bg-card-2 p-3 text-xs text-muted">

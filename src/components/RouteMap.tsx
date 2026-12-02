@@ -5,6 +5,7 @@ import { fetchGeometry, profileFor, worthRouting } from "@/lib/map/geometry";
 import { MODE_COLOR, NIGHT_COLOR, pillElement } from "@/lib/map/runtime";
 import { PALETTES } from "@/lib/map/style";
 import type { Connection, LatLon } from "@/lib/types";
+import { useMapPrefs } from "./MapPrefs";
 import { VectorMap } from "./VectorMap";
 
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("cs-CZ", { timeZone: "Europe/Prague", hour: "numeric", minute: "2-digit" });
@@ -17,6 +18,7 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
   const pts: LatLon[] = legs.flatMap((l) => l.path!);
   if (user && firstPath?.length) pts.push(user);
   if (target && lastPath?.length) pts.push(target);
+  const live = useMapPrefs().liveVehicles;
   if (!pts.length) return null;
 
   return (
@@ -30,6 +32,7 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
       padding={36}
       user={user}
       linesOpacity={0.3}
+      liveVehicles={live && { lines: [...new Set(connection.legs.map((l) => l.line))], highlightId: connection.legs.find((l) => l.vehicle)?.vehicle?.id ?? null, minzoom: 10 }}
       label="Mapa trasy spoje"
       onReady={({ map, lib, variant }) => {
         const halo = PALETTES[variant].textHalo;

@@ -181,6 +181,8 @@ function makeLeg(idx: NetworkIndex, p: number, fromPos: number, toPos: number, t
     delayMin: null,
     stopsCount: toPos - fromPos,
     fromPlatform: platformAt(idx, pattern, fromPos),
+    patternId: pattern.id,
+    fromPos,
     path: pattern.stops.slice(fromPos, toPos + 1).map((si, i) => {
       const st = idx.data.stops[si];
       // poloha nástupiště (pokud je známá a ne jen odhadnutá) – trasa pak sedí na koleje/silnici

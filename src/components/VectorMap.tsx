@@ -6,6 +6,7 @@ import { Box, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { buildStyle, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
 import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, tilesUrl, webgl } from "@/lib/map/runtime";
+import { attachLiveVehicles, type LiveLayerOptions } from "@/lib/map/liveLayer";
 import type { LatLon, Stop } from "@/lib/types";
 
 export type MapLib = typeof import("maplibre-gl");
@@ -50,6 +51,8 @@ interface Props {
   label: string;
   role?: "img" | "application";
   onReady?: (ctx: ReadyCtx) => void | (() => void);
+  /** živé polohy vozů MHD (true = všechny městské linky) */
+  liveVehicles?: LiveLayerOptions | boolean;
   children?: React.ReactNode;
 }
 
@@ -85,7 +88,7 @@ function add3dBuildings(map: MlMap, variant: MapVariant) {
  * Vektorová mapa (MapLibre, dlaždice z /api/tiles) ve stylu AR Geodetu, doladěná pro MHD.
  * Den/noc podle motivu systému, přepínač 2D/3D, vlastní body (WC, pítka, parkoviště…).
  */
-export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZoom = 17, padding = 32, stops, user, points, focusId, onPointClick, toggle3d = true, linesOpacity = 1, label, role = "img", onReady, children }: Props) {
+export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZoom = 17, padding = 32, stops, user, points, focusId, onPointClick, toggle3d = true, linesOpacity = 1, label, role = "img", onReady, liveVehicles = false, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -98,6 +101,8 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
   const [ready, setReady] = useState(false);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  const liveRef = useRef(liveVehicles);
+  liveRef.current = liveVehicles;
   const onPointClickRef = useRef(onPointClick);
   onPointClickRef.current = onPointClick;
   const pointsRef = useRef(points);
@@ -113,6 +118,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
     let disposed = false;
     let map: MlMap | null = null;
     let cleanupReady: void | (() => void);
+    let cleanupLive: (() => void) | null = null;
     let tileErrors = 0;
     let lastError = "";
     let tilesOk = 0;
@@ -186,6 +192,8 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
             map.fitBounds(b, { padding, maxZoom: maxBoundsZoom, duration: 0 });
           }
           cleanupReady = onReadyRef.current?.({ map, lib, variant });
+          const live = liveRef.current;
+          if (live) cleanupLive = attachLiveVehicles(map, live === true ? {} : live);
           setLoading(false);
           setReady(true);
         });
@@ -225,6 +233,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
       disposed = true;
       window.clearTimeout(watchdog);
       if (typeof cleanupReady === "function") cleanupReady();
+      cleanupLive?.();
       map?.remove();
       mapRef.current = null;
     };

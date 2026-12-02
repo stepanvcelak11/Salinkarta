@@ -32,3 +32,11 @@ export function catchVerdict(departureMs: number, delayMin: number | null, walkM
 
 /** Půjde to stihnout (i poklusem)? */
 export const catchable = (v: CatchVerdict) => v.status !== "missed";
+
+/**
+ * Zpoždění úseku v minutách: hlášené zpoždění konkrétního vozu (když ho známe), jinak odhad
+ * z ostatních vozů linky. Vlastní odhad příjezdu z polohy je hrubší než údaj dispečinku.
+ */
+export function legDelay(leg: { delayMin: number | null; vehicle?: { delayMin: number } | null }): number | null {
+  return leg.vehicle ? leg.vehicle.delayMin : leg.delayMin;
+}

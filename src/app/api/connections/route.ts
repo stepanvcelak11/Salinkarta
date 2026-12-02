@@ -5,7 +5,7 @@ import { cacheHeaders } from "@/lib/server/cache";
 import { json, latSchema, lonSchema, parseQuery, withTimeout } from "@/lib/server/http";
 import { after } from "next/server";
 import { getNetwork } from "@/lib/server/network";
-import { delayFor, getLineDelays, type LineDelays } from "@/lib/server/vehicles";
+import { delayFor, getVehicles, lineDelays, matchVehicle } from "@/lib/server/vehicles";
 import { TRAVEL_STYLE_PARAMS, TRAVEL_STYLES } from "@/lib/travelStyle";
 import type { ConnectionsResponse } from "@/lib/types";
 
@@ -92,9 +92,18 @@ export async function GET(req: Request) {
     }
   }
 
-  const delays = await withTimeout<LineDelays | null>(getLineDelays(), 1500, null);
+  // živé polohy vozů: konkrétní vůz pro úsek (zpoždění + kde teď je), jinak medián linky
+  const live = at ? null : await withTimeout(getVehicles(), 1500, null);
+  // sběr poloh běží na pozadí – ať ho platforma po odeslání odpovědi neuspí
+  if (!at) after(() => getVehicles(13_000));
+  const delays = live ? lineDelays(index, live.vehicles) : null;
   for (const c of connections) {
-    for (const leg of c.legs) leg.delayMin = delayFor(delays, leg.line, leg.headsign, leg.departure, nowMs);
+    for (const leg of c.legs) {
+      const soon = leg.departure - nowMs < 40 * 60_000;
+      const v = live && soon ? matchVehicle(index, leg, live.vehicles, nowMs) : null;
+      leg.vehicle = v;
+      leg.delayMin = v ? v.delayMin : delayFor(delays, leg.line, leg.headsign, leg.departure, nowMs);
+    }
     const lastDelay = c.legs[c.legs.length - 1].delayMin ?? 0;
     c.arrival += lastDelay * 60_000;
   }

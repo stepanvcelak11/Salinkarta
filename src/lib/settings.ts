@@ -64,6 +64,10 @@ export const settingsSchema = z.object({
   pass: passSchema.default(DEFAULT_PASS),
   /** co je ve spodní liště (pořadí zleva) */
   dock: z.array(z.enum(DOCK_ITEMS)).max(DOCK_MAX).default(DEFAULT_DOCK),
+  /** živé polohy vozů v mapách */
+  liveVehicles: z.boolean().default(true),
+  /** dojezdová mapa „Kam to stihnu?“ ve velké mapě */
+  reachMap: z.boolean().default(false),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
@@ -87,6 +91,8 @@ export const DEFAULT_SETTINGS: Settings = {
   manualStopId: null,
   pass: { ...DEFAULT_PASS },
   dock: [...DEFAULT_DOCK],
+  liveVehicles: true,
+  reachMap: false,
 };
 
 export const SETTINGS_KEY = "brnogo.settings.v1";

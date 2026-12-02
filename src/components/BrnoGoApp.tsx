@@ -18,6 +18,7 @@ import { pragueMinutes } from "@/lib/time";
 import { isNightTime, orderDestinations, dayPeriod } from "@/lib/timeContext";
 import type { DisruptionsResponse, StopsResponse, Weather } from "@/lib/types";
 import { BottomBar, type ToolSheet } from "./BottomBar";
+import { MapPrefsContext } from "./MapPrefs";
 import { DestinationGrid } from "./DestinationGrid";
 import { DisruptionBanner } from "./DisruptionBanner";
 import { HomeNotices } from "./HomeNotices";
@@ -47,6 +48,7 @@ export function BrnoGoApp() {
   const mine = useMyPlaces();
   const [incoming, setIncoming] = useState<Amenity[] | null>(null);
   const now = useNow(15_000);
+  const mapPrefs = useMemo(() => ({ liveVehicles: settings.liveVehicles, reachMap: settings.reachMap }), [settings.liveVehicles, settings.reachMap]);
   const location = useLocation(settings.locationMode, settings.simulatedPlaceId);
   const stopsApi = useApi<StopsResponse>("/api/stops");
   const platformsApi = useApi<PlatformsResponse>("/api/platforms");
@@ -200,7 +202,7 @@ export function BrnoGoApp() {
 
 
   return (
-    <>
+    <MapPrefsContext.Provider value={mapPrefs}>
     {splash}
     <div className="mx-auto min-h-dvh max-w-xl pb-32">
       <ServiceWorkerRegister />
@@ -403,6 +405,6 @@ export function BrnoGoApp() {
         }}
       />
     </div>
-    </>
+    </MapPrefsContext.Provider>
   );
 }

@@ -247,6 +247,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
               hint="Posuň mapu tak, aby špendlík ukazoval na místo – zastávky ti najdu sám."
               onPick={pickOnMap}
               onCancel={() => setMapFor(null)}
+              showVehicles
             />
           </div>
         )}
