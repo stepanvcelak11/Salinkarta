@@ -1,9 +1,11 @@
 "use client";
 
 import type { Map as MlMap } from "maplibre-gl";
-import { Check, LocateFixed, X } from "lucide-react";
+import { Check, LocateFixed, Timer, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { haversine } from "@/lib/geo";
+import { hideReach, REACH_BANDS, showReach, type ReachData } from "@/lib/map/reachLayer";
+import { mapVariant } from "@/lib/map/runtime";
 import type { LatLon, Stop } from "@/lib/types";
 import { useMapPrefs } from "./MapPrefs";
 import { VectorMap } from "./VectorMap";
@@ -36,7 +38,32 @@ interface Props {
  * (klepnutím na mapu se na místo přesune). Pohodlné ovládání jedním prstem.
  */
 export function MapPicker({ initial, position, onPick, onCancel, stops, confirmText = "Použít toto místo", hint, tall, zoom, showVehicles = false, children }: Props) {
-  const live = useMapPrefs().liveVehicles && showVehicles;
+  const prefs = useMapPrefs();
+  const live = prefs.liveVehicles && showVehicles;
+  const reachOn = prefs.reachMap && showVehicles;
+  const [reach, setReach] = useState<"off" | "loading" | "on" | "error">("off");
+  const toggleReach = async () => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (reach === "on") {
+      hideReach(map);
+      setReach("off");
+      return;
+    }
+    const origin = position ?? center;
+    setReach("loading");
+    try {
+      const r = await fetch(`/api/reach?${new URLSearchParams({ lat: origin.lat.toFixed(5), lon: origin.lon.toFixed(5), speed: String(prefs.walkSpeedKmh), detour: String(prefs.detour) })}`);
+      if (!r.ok) throw new Error();
+      const data = (await r.json()) as ReachData;
+      if (!mapRef.current) return;
+      showReach(mapRef.current, data, origin, mapVariant());
+      mapRef.current.easeTo({ center: [origin.lon, origin.lat], zoom: 12, duration: 500 });
+      setReach("on");
+    } catch {
+      setReach("error");
+    }
+  };
   const mapRef = useRef<MlMap | null>(null);
   const start = initial ?? position ?? BRNO_CENTER;
   const [center, setCenter] = useState<LatLon>(start);
@@ -77,6 +104,22 @@ export function MapPicker({ initial, position, onPick, onCancel, stops, confirmT
           };
         }}
       >
+        {reachOn && (
+          <div className="absolute right-2 top-2 z-10 flex flex-col items-end gap-1">
+            <button type="button" onClick={toggleReach} aria-pressed={reach === "on"} className={`flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold shadow-card ${reach === "on" ? "bg-ink text-bg" : "bg-card"}`}>
+              <Timer className="h-3.5 w-3.5" /> {reach === "loading" ? "Počítám…" : reach === "on" ? "Skrýt dojezd" : reach === "error" ? "Zkusit znovu" : "Kam to stihnu?"}
+            </button>
+            {reach === "on" && (
+              <div className="flex gap-1 rounded-full bg-card/95 px-2 py-1 text-[10px] font-bold shadow-card">
+                {[...REACH_BANDS].reverse().map((b) => (
+                  <span key={b.min} className="flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: b.light }} /> {b.label}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {/* pevný špendlík uprostřed */}
         <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-full" aria-hidden>
           <svg width="34" height="44" viewBox="0 0 34 44" className="drop-shadow-md">

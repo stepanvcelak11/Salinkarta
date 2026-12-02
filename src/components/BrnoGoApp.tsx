@@ -48,7 +48,10 @@ export function BrnoGoApp() {
   const mine = useMyPlaces();
   const [incoming, setIncoming] = useState<Amenity[] | null>(null);
   const now = useNow(15_000);
-  const mapPrefs = useMemo(() => ({ liveVehicles: settings.liveVehicles, reachMap: settings.reachMap }), [settings.liveVehicles, settings.reachMap]);
+  const mapPrefs = useMemo(
+    () => ({ liveVehicles: settings.liveVehicles, reachMap: settings.reachMap, walkSpeedKmh: settings.walkSpeedKmh, detour: settings.detour }),
+    [settings.liveVehicles, settings.reachMap, settings.walkSpeedKmh, settings.detour],
+  );
   const location = useLocation(settings.locationMode, settings.simulatedPlaceId);
   const stopsApi = useApi<StopsResponse>("/api/stops");
   const platformsApi = useApi<PlatformsResponse>("/api/platforms");
