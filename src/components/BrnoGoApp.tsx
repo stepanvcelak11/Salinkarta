@@ -21,6 +21,7 @@ import { applyAppearance } from "@/lib/appearance";
 import { decodeBackup } from "@/lib/backup";
 import { useTrip } from "@/hooks/useTrip";
 import { prefetchOffline, prefetchTiles } from "@/lib/offline/timetable";
+import { rememberedWalk } from "@/lib/walkMemory";
 import type { DisruptionsResponse, StopsResponse, Weather } from "@/lib/types";
 import { BottomBar, type ToolSheet } from "./BottomBar";
 import { MapPrefsContext } from "./MapPrefs";
@@ -81,7 +82,7 @@ export function BrnoGoApp() {
   const manualStop = manualStopId ? (stops.find((s) => s.id === manualStopId) ?? null) : null;
   const position = location.position ?? (manualStop ? { lat: manualStop.lat, lon: manualStop.lon } : null);
   const hasRealPosition = location.position !== null;
-  const tripApi = useTrip(stops, location.position, settings.alerts);
+  const tripApi = useTrip(stops, location.position, settings.alerts, { walkSpeedKmh: settings.walkSpeedKmh, detour: settings.detour, exitBufferMin: settings.exitBufferMin });
 
   // zkratky z manifestu (?action=night / ticket)
   useEffect(() => {
@@ -258,7 +259,8 @@ export function BrnoGoApp() {
   const onLines = useCallback((lines: string[]) => setConnectionLines((prev) => (lines.every((l) => prev.includes(l)) ? prev : [...new Set([...prev, ...lines])])), []);
 
   // odhad času na zastávku: chůze + volitelná rezerva na cestu z budovy
-  const walkMin = (hasRealPosition && selected ? selected.walkMin : 0) + settings.exitBufferMin;
+  // bez přesné polohy (doma v budově, ručně vybraná zastávka) se použije zapamatovaná chůze
+  const walkMin = (hasRealPosition && selected ? selected.walkMin : (rememberedWalk(selected?.stop.id) ?? 0)) + settings.exitBufferMin;
   const locationProblem = location.status === "denied" || location.status === "unavailable";
 
   // úvodní obrazovka s projíždějící šalinou/trolejbusem/autobusem – vždy na stejném místě stromu,

@@ -97,7 +97,7 @@ export function prefetchOffline(force = false) {
 }
 
 // ---- odpovědi API bez sítě ----------------------------------------------------------------
-const OFFLINE_PATHS = ["/api/connections", "/api/departures", "/api/night", "/api/reach"];
+const OFFLINE_PATHS = ["/api/connections", "/api/departures", "/api/night", "/api/reach", "/api/stops", "/api/platforms"];
 export const canAnswerOffline = (url: string) => OFFLINE_PATHS.some((p) => url.startsWith(p));
 
 /** Spočítá odpověď API z jízdního řádu v telefonu (null = nejde). */
@@ -119,6 +119,16 @@ export async function offlineAnswer(url: string): Promise<unknown | null> {
   if (u.pathname === "/api/night") {
     const q = nightQuery.safeParse(params);
     return q.success ? runNight(idx, q.data, q.data.at ?? now) : null;
+  }
+  // zastávky a nástupiště přímo z jízdního řádu (kdyby je mezipaměť neměla)
+  if (u.pathname === "/api/stops") {
+    const lineModes: Record<string, string> = {};
+    for (const p of idx.data.patterns) lineModes[p.line] = p.mode;
+    return { source: idx.data.source, generatedAt: idx.data.generatedAt, stops: idx.data.stops, lineModes };
+  }
+  if (u.pathname === "/api/platforms") {
+    const { platformInfos } = await import("../network/platforms");
+    return { generatedAt: idx.data.generatedAt, platforms: platformInfos(idx.data) };
   }
   if (u.pathname === "/api/reach") {
     const q = reachQuery.safeParse(params);

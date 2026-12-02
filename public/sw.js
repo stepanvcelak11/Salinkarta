@@ -1,12 +1,19 @@
 /* BrnoGo service worker – offline cache statických souborů a posledních dat */
-const VERSION = "brnogo-v9";
+const VERSION = "brnogo-v10";
+/**
+ * Offline data (jízdní řád, zastávky, tvary tras) a podklad mapy: vlastní mezipaměti mimo verzi
+ * aplikace – při aktualizaci se nemažou a nic je nevytlačí (dřív je vytlačila hledání spojů).
+ */
+const OFFLINE_CACHE = "brnogo-offline-v1";
 const STATIC_CACHE = `${VERSION}-static`;
 const DATA_CACHE = `${VERSION}-data`;
 const PRECACHE = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon.svg", "/icons/favicon-32.png"];
-// jízdní řád a tvary tras pro offline režim: z mezipaměti hned, na pozadí obnovit
+// jízdní řád, zastávky a tvary tras pro offline režim: z mezipaměti hned, na pozadí obnovit
+// spoje, odjezdy, noční rozjezd a dojezdová mapa se bez signálu počítají v telefonu – neukládat
+const COMPUTED_API = /^\/api\/(connections|departures|night|reach)/;
 const SWR_API = ["/api/stops", "/api/platforms", "/api/zones", "/api/amenities", "/api/offline/network", "/api/offline/shapes", "/api/shelters"];
 const MAX_DATA_ENTRIES = 80;
-const TILE_CACHE = `${VERSION}-tiles`;
+const TILE_CACHE = "brnogo-tiles-v1";
 const MAX_TILES = 1500;
 
 /** Dlaždice mapy: z mezipaměti hned, jinak ze sítě a uložit (mapa pak jde i bez signálu). */
@@ -32,7 +39,24 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
+      .then(async (keys) => {
+        // převzít offline data ze starých verzí (ať je uživatel neztratí), pak staré smazat
+        const off = await caches.open(OFFLINE_CACHE);
+        const tiles = await caches.open(TILE_CACHE);
+        for (const k of keys) {
+          if (k.startsWith(VERSION) || k === OFFLINE_CACHE || k === TILE_CACHE) continue;
+          const old = await caches.open(k);
+          for (const req of await old.keys()) {
+            const path = new URL(req.url).pathname;
+            const target = SWR_API.includes(path) ? off : path.startsWith("/api/tiles/") ? tiles : null;
+            if (target && !(await target.match(req))) {
+              const res = await old.match(req);
+              if (res) await target.put(req, res);
+            }
+          }
+          await caches.delete(k);
+        }
+      })
       .then(() => self.clients.claim()),
   );
 });
@@ -102,8 +126,8 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   // síť linek se při nové verzi mění – z mezipaměti hned, na pozadí aktualizovat
-  if (url.pathname === "/map/linky.json") {
-    event.respondWith(staleWhileRevalidate(request, DATA_CACHE));
+  if (url.pathname === "/map/linky.json" || url.pathname === "/map/pohyb.json") {
+    event.respondWith(staleWhileRevalidate(request, OFFLINE_CACHE));
     return;
   }
   if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/map/")) {
@@ -116,10 +140,17 @@ self.addEventListener("fetch", (event) => {
   }
   if (url.pathname.startsWith("/api/")) {
     if (SWR_API.includes(url.pathname)) {
-      event.respondWith(staleWhileRevalidate(request, DATA_CACHE));
+      event.respondWith(staleWhileRevalidate(request, OFFLINE_CACHE));
+    } else if (COMPUTED_API.test(url.pathname)) {
+      // jen síť (s časovým limitem); bez signálu odpoví telefon z uloženého jízdního řádu
+      event.respondWith(
+        Promise.race([fetch(request), new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 4500))]).catch(
+          () => new Response(JSON.stringify({ error: "offline" }), { status: 503, headers: { "Content-Type": "application/json" } }),
+        ),
+      );
     } else {
       event.respondWith(
-        networkFirst(request, DATA_CACHE, /^\/api\/(connections|departures|night|reach)/.test(url.pathname) ? 4500 : 7000).catch(
+        networkFirst(request, DATA_CACHE, 7000).catch(
           () => new Response(JSON.stringify({ error: "offline" }), { status: 503, headers: { "Content-Type": "application/json" } }),
         ),
       );

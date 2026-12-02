@@ -9,6 +9,8 @@ import { formatClock } from "@/lib/time";
 import { addLog, loadTrip, newTrip, saveTrip, tripToLog, type ActiveTrip } from "@/lib/trip";
 import { tripState, type TripState } from "@/lib/tripLive";
 import type { Connection, LatLon, Stop } from "@/lib/types";
+import { haversine, walkMinutes } from "@/lib/geo";
+import { rememberWalk } from "@/lib/walkMemory";
 
 const VEH: Record<string, string> = { tram: "Šalina", trolleybus: "Trolejbus", bus: "Autobus" };
 const plural = (n: number, a: string, b: string, c: string) => (n === 1 ? a : n >= 2 && n <= 4 ? b : c);
@@ -17,7 +19,28 @@ const plural = (n: number, a: string, b: string, c: string) => (n === 1 ? a : n 
  * Probíhající cesta: hlídá odjezd („Vyraz teď“), přestupy a výstup (budík) podle živých poloh
  * vozů a jízdního řádu. Upozorňuje vibrací, zvukem a notifikací.
  */
-export function useTrip(stops: Stop[], user: LatLon | null, alerts: Settings["alerts"]) {
+export interface WalkPrefs {
+  walkSpeedKmh: number;
+  detour: number;
+  exitBufferMin: number;
+}
+
+/** Chůze na nástupní zastávku teď: z GPS polohy (+ rezerva z budovy), jinak co bylo při spuštění. */
+function liveWalk(t: ActiveTrip, user: LatLon | null, w: WalkPrefs): { min: number; fromGps: boolean } {
+  if (t.walkManual || !user) return { min: t.walkMin, fromGps: false };
+  const l = t.connection.legs[0];
+  const board = l.fromPlatform ?? l.path?.[0];
+  if (!board) return { min: t.walkMin, fromGps: false };
+  const d = haversine(user, board);
+  // u zastávky už jsi (rezerva z budovy už neplatí)
+  if (d < 40) return { min: 0, fromGps: true };
+  return { min: walkMinutes(d, w.walkSpeedKmh, w.detour) + w.exitBufferMin, fromGps: true };
+}
+
+export function useTrip(stops: Stop[], user: LatLon | null, alerts: Settings["alerts"], walk: WalkPrefs) {
+  const walkRef = useRef(walk);
+  walkRef.current = walk;
+  const [walkInfo, setWalkInfo] = useState<{ min: number; fromGps: boolean } | null>(null);
   const [trip, setTrip] = useState<ActiveTrip | null>(null);
   const [state, setState] = useState<TripState | null>(null);
   const vehiclesRef = useRef<StreamVehicle[]>([]);
@@ -65,7 +88,10 @@ export function useTrip(stops: Stop[], user: LatLon | null, alerts: Settings["al
     const t = tripRef.current;
     if (!t) return;
     const now = Date.now();
-    const st = tripState(t, vehiclesRef.current, uNameRef.current, now, userRef.current);
+    // čas na zastávku průběžně podle polohy – „Vyraz teď“ pak počítá s opravdovou chůzí
+    const w = liveWalk(t, userRef.current, walkRef.current);
+    setWalkInfo(w);
+    const st = tripState({ ...t, walkMin: w.min }, vehiclesRef.current, uNameRef.current, now, userRef.current);
     setState(st);
     const told = new Set(t.told);
     let changed = st.learned.some((id, i) => id !== t.vehicleIds[i]);
@@ -81,7 +107,7 @@ export function useTrip(stops: Stop[], user: LatLon | null, alerts: Settings["al
     if (ph.kind === "go") {
       const l = legs[0];
       if (ph.leaveInMin <= a.leaveLeadMin && ph.depInMin > 0.3)
-        tell("leave", `Vyraz teď! ${VEH[l.mode]} ${l.line}`, `Odjíždí v ${formatClock(now + ph.depInMin * 60_000)} z ${l.fromStopName}${l.fromPlatform?.code ? ` (nást. ${l.fromPlatform.code})` : ""}. Chůze ~${Math.max(1, Math.round(t.walkMin))} min.`, true);
+        tell("leave", `Vyraz teď! ${VEH[l.mode]} ${l.line}`, `Odjíždí v ${formatClock(now + ph.depInMin * 60_000)} z ${l.fromStopName}${l.fromPlatform?.code ? ` (nást. ${l.fromPlatform.code})` : ""}. Na zastávku ~${Math.max(1, Math.round(w.min))} min.`, true);
     }
     if (ph.kind === "wait" && a.transfer && ph.depInMin <= 2 && ph.depInMin > 0) {
       const l = legs[ph.leg];
@@ -163,6 +189,21 @@ export function useTrip(stops: Stop[], user: LatLon | null, alerts: Settings["al
     if (t) finish(t, state);
   }, [finish, state]);
 
+  /** ruční čas na zastávku (bez GPS) – zapamatuje se pro tuhle zastávku */
+  const setWalk = useCallback(
+    (min: number) => {
+      const t = tripRef.current;
+      if (!t) return;
+      const m = Math.max(0, Math.min(60, Math.round(min)));
+      rememberWalk(t.connection.legs[0].fromStopId, Math.max(0, m - walkRef.current.exitBufferMin));
+      const next = { ...t, walkMin: m, walkManual: true, told: t.told.filter((k) => k !== "leave") };
+      persist(next);
+      tripRef.current = next;
+      evaluate();
+    },
+    [evaluate, persist],
+  );
+
   const markBoarded = useCallback(
     (leg: number) => {
       const t = tripRef.current;
@@ -172,7 +213,7 @@ export function useTrip(stops: Stop[], user: LatLon | null, alerts: Settings["al
     [persist],
   );
 
-  return { trip, state, start, stop, markBoarded };
+  return { trip, state, start, stop, markBoarded, setWalk, walkInfo };
 }
 
 export type TripApi = ReturnType<typeof useTrip>;

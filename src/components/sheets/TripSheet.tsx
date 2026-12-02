@@ -153,6 +153,24 @@ export function TripSheet({ open, onClose, api, user, now, alerts, onAlerts, wal
             )}
           </div>
 
+          {ph?.kind === "go" && (
+            <div className="card flex items-center gap-3 p-3">
+              <Footprints className="h-5 w-5 shrink-0 text-muted" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold">Na zastávku ~{Math.max(0, Math.round(api.walkInfo?.min ?? trip.walkMin))} min</p>
+                <p className="text-[11px] leading-snug text-muted">
+                  {api.walkInfo?.fromGps ? "podle tvé polohy, vč. rezervy na cestu z budovy" : trip.walkManual ? "nastaveno ručně – pro tuhle zastávku si to pamatuji" : "bez přesné polohy – uprav, ať „Vyraz teď“ přijde včas"}
+                </p>
+              </div>
+              <button type="button" className="btn-soft h-9 min-h-9 w-9 p-0 text-lg" aria-label="Méně minut" onClick={() => api.setWalk(Math.round(api.walkInfo?.min ?? trip.walkMin) - 1)}>
+                −
+              </button>
+              <button type="button" className="btn-soft h-9 min-h-9 w-9 p-0 text-lg" aria-label="Více minut" onClick={() => api.setWalk(Math.round(api.walkInfo?.min ?? trip.walkMin) + 1)}>
+                +
+              </button>
+            </div>
+          )}
+
           {tr && tr.marginMin < 1 && (
             <div className={`rounded-2xl p-3 text-sm ${miss ? "bg-accent/10 text-accent" : "bg-warn/15 text-warn"}`}>
               <p className="flex items-center gap-1.5 font-bold">

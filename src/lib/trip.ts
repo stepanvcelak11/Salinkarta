@@ -9,8 +9,10 @@ export interface ActiveTrip {
   startedAt: number;
   connection: Connection;
   target: (LatLon & { name: string }) | null;
-  /** chůze na nástupní zastávku (min) v okamžiku spuštění */
+  /** chůze na nástupní zastávku (min) v okamžiku spuštění, vč. rezervy na cestu z budovy */
   walkMin: number;
+  /** chůzi nastavil uživatel ručně (nepřepočítávat podle GPS) */
+  walkManual?: boolean;
   /** vůz pro každý úsek, jakmile ho poznáme */
   vehicleIds: (number | null)[];
   /** co už jsme ohlásili (klíče upozornění) */
