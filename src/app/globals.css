@@ -146,3 +146,36 @@ body {
   .splash-far { display: none; }
   .splash-bounce, .splash-wheel, .splash-spark, .splash-puff, .splash-dashes { animation: none; }
 }
+
+/* ---- měsíční motivy úvodní obrazovky ---- */
+@keyframes month-fall {
+  0% { transform: translate3d(0, 0, 0) rotate(var(--r, 0deg)) scale(var(--s, 1)); }
+  50% { transform: translate3d(18px, 55vh, 0) rotate(calc(var(--r, 0deg) + 180deg)) scale(var(--s, 1)); }
+  100% { transform: translate3d(-10px, 112vh, 0) rotate(calc(var(--r, 0deg) + 360deg)) scale(var(--s, 1)); }
+}
+@keyframes month-rain { from { transform: translate3d(0, 0, 0) rotate(12deg) scale(var(--s, 1)); } to { transform: translate3d(-30px, 112vh, 0) rotate(12deg) scale(var(--s, 1)); } }
+@keyframes month-burst { 0%, 40%, 100% { opacity: 0; } 45% { opacity: 1; } 85% { opacity: 0; } }
+@keyframes month-ray { 0%, 42% { width: 0; } 75% { width: 30px; } 100% { width: 34px; } }
+@keyframes month-twinkle { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes month-shoot { 0% { opacity: 0; transform: translate(0, 0) rotate(-35deg); } 10% { opacity: 1; } 40%, 100% { opacity: 0; transform: translate(-140px, 100px) rotate(-35deg); } }
+@keyframes month-fog { from { transform: translateX(-12%); } to { transform: translateX(12%); } }
+@keyframes month-sun { to { transform: rotate(360deg) scale(1.04); } }
+@keyframes month-bulb { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.month-fall { animation: month-fall linear infinite; will-change: transform; }
+.month-snow-p { width: 6px; height: 6px; border-radius: 9999px; opacity: 0.85; }
+.month-frost-p { font-size: 14px; line-height: 1; opacity: 0.8; }
+.month-rain-p { width: 1.5px; height: 16px; border-radius: 2px; opacity: 0.55; animation-name: month-rain; }
+.month-petal-p { width: 9px; height: 7px; border-radius: 9px 1px 9px 1px; opacity: 0.9; }
+.month-leaf-p { width: 11px; height: 8px; border-radius: 0 10px 0 10px; opacity: 0.9; }
+.month-grape-p { width: 8px; height: 8px; border-radius: 9999px; opacity: 0.85; }
+.month-burst { width: 0; height: 0; animation: month-burst 2.7s ease-out infinite; }
+.month-ray { position: absolute; left: 0; top: 0; height: 2px; border-radius: 2px; background: currentColor; transform-origin: 0 50%; animation: month-ray 2.7s ease-out infinite; animation-delay: inherit; box-shadow: 0 0 6px currentColor; }
+.month-twinkle { animation: month-twinkle 1.6s ease-in-out infinite; }
+.month-shoot { width: 60px; height: 2px; background: linear-gradient(90deg, #fff, transparent) !important; animation: month-shoot 3.2s ease-out infinite; }
+.month-fog { animation: month-fog 10s ease-in-out infinite alternate; }
+.month-sun { animation: month-sun 30s linear infinite; }
+.month-bulb { animation: month-bulb 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .month-fall, .month-burst, .month-ray, .month-twinkle, .month-shoot, .month-fog, .month-sun, .month-bulb { animation: none !important; }
+  .month-fall { display: none; }
+}

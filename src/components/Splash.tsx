@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { currentTheme, Garland, MonthTheme, type MONTH_THEMES } from "./splash/MonthTheme";
 import { FlipContext } from "./splash/parts";
 import { FLEET, type Mode, type VehicleDef } from "./splash/vehicles";
 
@@ -53,12 +54,14 @@ export function Splash({ ready }: { ready: boolean }) {
   const [maxDone, setMaxDone] = useState(false);
   const [gone, setGone] = useState(false);
   const [tip, setTip] = useState(0);
+  const [theme, setTheme] = useState<(typeof MONTH_THEMES)[number] | null>(null);
 
   useEffect(() => {
     const front = pick(FLEET);
     const scene = pick<Scene>(["ltr", "ltr", "rtl", "rtl", "meet", "stop"]);
     const back = scene === "meet" ? pick(FLEET.filter((v) => v.id !== front.id)) : null;
     setSetup({ scene, front, back, reverse: Math.random() < 0.5 });
+    setTheme(currentTheme());
     const a = window.setTimeout(() => setMinDone(true), MIN_MS);
     const b = window.setTimeout(() => setMaxDone(true), MAX_MS);
     const t = window.setInterval(() => setTip((i) => (i + 1) % TIPS.length), 900);
@@ -85,7 +88,8 @@ export function Splash({ ready }: { ready: boolean }) {
       aria-label="Načítám BrnoGo"
       role="status"
     >
-      <div className="flex flex-col items-center gap-3">
+      {theme && <MonthTheme theme={theme} />}
+      <div className="relative flex flex-col items-center gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icons/icon.svg" alt="" width={72} height={72} className="h-[72px] w-[72px] rounded-[22px] shadow-card" />
         <span className="text-3xl font-black tracking-tight text-ink">
@@ -101,6 +105,8 @@ export function Splash({ ready }: { ready: boolean }) {
             const top = STREET_H - ROAD - f.vb[3] * scale + (wy - f.vb[1]) * scale;
             return <div key={wy} className="absolute inset-x-0 h-px bg-muted/70" style={{ top }} />;
           })}
+        {theme?.lights && f && f.wires.length > 0 && <Garland top={STREET_H - ROAD - f.vb[3] * (f.w / f.vb[2]) + (f.wires[0] - f.vb[1]) * (f.w / f.vb[2])} />}
+        {theme?.lights && f && f.wires.length === 0 && <Garland top={6} />}
         {/* protisměr: menší a světlejší vůz v zadním pruhu */}
         {setup?.back && (
           <>
@@ -120,7 +126,8 @@ export function Splash({ ready }: { ready: boolean }) {
         {f && <Vehicle v={f} flip={frontFlip} className={frontAnim} style={{ bottom: ROAD }} />}
       </div>
 
-      <p className="mt-4 h-5 text-sm font-semibold text-muted">{f ? (tip === 0 ? `${f.name} ${VERB[f.mode]}` : TIPS[tip]) : " "}</p>
+      <p className="relative mt-4 h-5 text-sm font-semibold text-muted">{f ? (tip === 0 ? `${f.name} ${VERB[f.mode]}` : TIPS[tip]) : " "}</p>
+      {theme && <p className="relative mt-1 text-xs font-semibold text-muted/80">{theme.name} · {theme.caption}</p>}
     </div>
   );
 }
