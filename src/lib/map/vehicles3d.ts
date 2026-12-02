@@ -858,3 +858,115 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     },
   };
 }
+
+// ---- náhled jednoho vozu (karta vozu) --------------------------------------------------------
+/**
+ * Otáčející se 3D model typu vozu v malém plátně (karta vozu). Tažením prstem se dá točit.
+ * Vrací funkci, která náhled uklidí (uvolní WebGL kontext – iPhone jich povolí jen pár).
+ */
+export function vehiclePreview(canvas: HTMLCanvasElement, opts: { mode: "tram" | "trolleybus" | "bus"; fleetNo: number; lowFloor: boolean; line: string }): () => void {
+  const type = fleetType(opts.mode, opts.fleetNo, opts.lowFloor);
+  const spec: Spec = { type, ...TYPES[type] };
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  } catch {
+    return () => {};
+  }
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 2.1));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+  sun.position.set(0.6, -1, 1.4);
+  scene.add(sun);
+  const mats = [
+    new THREE.MeshLambertMaterial({ vertexColors: true }),
+    new THREE.MeshPhongMaterial({ color: 0x26313d, specular: 0xaabbcc, shininess: 60 }),
+    new THREE.MeshLambertMaterial({ color: 0x30353b }),
+    new THREE.MeshBasicMaterial({ vertexColors: true }),
+  ];
+  const group = new THREE.Group();
+  const total = spec.sections.reduce((a, b) => a + b, 0) + spec.gap * (spec.sections.length - 1);
+  const geos: THREE.BufferGeometry[] = [];
+  let from = 0;
+  spec.sections.forEach((L, i) => {
+    const g = sectionGeometry(spec, i);
+    geos.push(g);
+    const m = new THREE.Mesh(g, mats);
+    m.position.set(0, total / 2 - from - L / 2, 0);
+    group.add(m);
+    from += L + spec.gap;
+  });
+  // cedule s číslem linky na čele
+  const signTex = lineTexture(opts.line);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.42), new THREE.MeshBasicMaterial({ map: signTex }));
+  const { nose } = profileOf(spec);
+  const zs = spec.height - 0.38;
+  sign.rotation.set(Math.PI / 2, 0, Math.PI, "ZYX");
+  sign.position.set(0, total / 2 - nose(zs) + 0.04, zs);
+  group.add(sign);
+  // stín pod vozem
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(spec.width * 1.5, total * 1.08), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 }));
+  shadow.position.z = 0.01;
+  group.add(shadow);
+  scene.add(group);
+
+  const camera = new THREE.PerspectiveCamera(24, 1, 0.5, 500);
+  camera.up.set(0, 0, 1);
+  const dist = total * 0.95 + 6;
+  let angle = -0.7;
+  let dragging = false, lastX = 0, idleAt = 0;
+  const place = () => {
+    camera.position.set(Math.cos(angle) * dist, Math.sin(angle) * dist, dist * 0.32);
+    camera.lookAt(0, 0, spec.height * 0.45);
+  };
+  const resize = () => {
+    const w = canvas.clientWidth || 300, h = canvas.clientHeight || 150;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  resize();
+  const down = (e: PointerEvent) => {
+    dragging = true;
+    lastX = e.clientX;
+    canvas.setPointerCapture?.(e.pointerId);
+  };
+  const move = (e: PointerEvent) => {
+    if (!dragging) return;
+    angle -= (e.clientX - lastX) * 0.012;
+    lastX = e.clientX;
+  };
+  const up = () => {
+    dragging = false;
+    idleAt = performance.now();
+  };
+  canvas.addEventListener("pointerdown", down);
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerup", up);
+  canvas.addEventListener("pointercancel", up);
+  let raf = 0, last = performance.now();
+  const reduce = document.documentElement.dataset.motion === "reduce" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const tick = (t: number) => {
+    const dt = Math.min(0.1, (t - last) / 1000);
+    last = t;
+    // samo se pomalu točí, po puštění prstu chvíli počká
+    if (!dragging && !reduce && t - idleAt > 1500) angle += dt * 0.35;
+    place();
+    renderer.render(scene, camera);
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  return () => {
+    cancelAnimationFrame(raf);
+    canvas.removeEventListener("pointerdown", down);
+    canvas.removeEventListener("pointermove", move);
+    canvas.removeEventListener("pointerup", up);
+    canvas.removeEventListener("pointercancel", up);
+    geos.forEach((g) => g.dispose());
+    mats.forEach((m) => m.dispose());
+    signTex.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+  };
+}

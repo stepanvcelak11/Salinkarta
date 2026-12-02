@@ -34,6 +34,8 @@ interface Props {
   onStyleChange: (s: TravelStyle) => void;
   /** otevřít rovnou s výběrem cíle na mapě */
   startOnMap?: boolean;
+  /** otevřít rovnou s tímto cílem a hned hledat (klepnutí do mapy na úvodní obrazovce) */
+  initialTo?: PickedPlace | null;
   /** „Jedu tímto“ – spustí hlídání cesty (cíl, chůze na výchozí zastávku v min) */
   onRide?: (c: Connection, target: LatLon & { name: string }, walkMin: number) => void;
 }
@@ -49,7 +51,7 @@ function toLocalInput(ms: number): string {
 }
 
 /** Klasické vyhledávání spojení odkudkoliv kamkoliv, teď nebo do budoucna. */
-export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange, startOnMap = false, onRide }: Props) {
+export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange, startOnMap = false, initialTo = null, onRide }: Props) {
   const { accessible } = useMapPrefs();
   const [from, setFrom] = useState<PickedPlace | null>(null);
   const [to, setTo] = useState<PickedPlace | null>(null);
@@ -87,6 +89,14 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
     if (open && startOnMap) setMapFor("to");
     if (!open) setMapFor(null);
   }, [open, startOnMap]);
+
+  useEffect(() => {
+    if (!open || !initialTo) return;
+    setTo(initialTo);
+    setMapFor(null);
+    setResults(null);
+    setAutoSearch(true);
+  }, [open, initialTo]);
 
   /**
    * „Odkud“ = zastávka, u které jsi PRÁVĚ TEĎ. Při každém otevření se doplní znovu (dřív zůstala

@@ -1,9 +1,14 @@
 "use client";
 
-import { LocateFixed } from "lucide-react";
-import { useMemo, useRef } from "react";
+import type { MapMouseEvent } from "maplibre-gl";
+import { Box, LocateFixed } from "lucide-react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { haversine } from "@/lib/geo";
+import { MODE_COLOR } from "@/lib/map/runtime";
 import type { Destination } from "@/lib/settings";
 import type { LatLon, Stop } from "@/lib/types";
+import type { PickedPlace } from "./PlacePicker";
+import { ReachButton } from "./ReachButton";
 import { useMapPrefs } from "./MapPrefs";
 import { VectorMap, type MapPoint, type ReadyCtx } from "./VectorMap";
 
@@ -20,17 +25,41 @@ const COLOR: Record<Destination["icon"], string> = {
 // písmena (emoji mapová písma nemají)
 const SHORT: Record<Destination["icon"], string> = { home: "D", work: "P", school: "Š", station: "N", shop: "K", heart: "S", star: "C", sport: "Sp" };
 
-/** Živá mapa okolí na úvodní obrazovce: vozy, zastávky, moje cíle (klepnutím spoje). */
-export function HomeMap({ center, user, stops, destinations, stop, onDestination, className = "" }: { center: LatLon; user: LatLon | null; stops: Stop[]; destinations: Destination[]; stop: Stop | null; onDestination: (d: Destination) => void; className?: string }) {
+interface Props {
+  center: LatLon;
+  user: LatLon | null;
+  stops: Stop[];
+  destinations: Destination[];
+  stop: Stop | null;
+  onDestination: (d: Destination) => void;
+  /** klepnutí do mapy / na zastávku → hledat spoje sem */
+  onPickPlace: (p: PickedPlace) => void;
+  className?: string;
+  /** horní lišta přes mapu (počasí, offline) */
+  top?: ReactNode;
+}
+
+/**
+ * Živá mapa okolí na úvodní obrazovce: vozy (klepnutím karta vozu), zastávky a moje cíle.
+ * Klepnutí na zastávku nebo kamkoli do mapy hledá spoje tam.
+ */
+export function HomeMap({ center, user, stops, destinations, stop, onDestination, onPickPlace, className = "", top }: Props) {
   const { liveVehicles } = useMapPrefs();
   const ctx = useRef<ReadyCtx | null>(null);
+  const [is3d, setIs3d] = useState(false);
+  const pickRef = useRef(onPickPlace);
+  pickRef.current = onPickPlace;
+  const stopsRef = useRef(stops);
+  stopsRef.current = stops;
   const points: MapPoint[] = useMemo(
     () => [
       ...destinations.map((d) => ({ id: `d:${d.id}`, lat: d.lat, lon: d.lon, short: SHORT[d.icon], label: d.label, color: COLOR[d.icon] })),
-      ...(stop ? [{ id: "stop", lat: stop.lat, lon: stop.lon, short: "Z", label: stop.name, color: "#111827" }] : []),
+      // barva podle druhu dopravy – popisek je v barvě bodu a musí být čitelný ve dne i v noci
+      ...(stop ? [{ id: "stop", lat: stop.lat, lon: stop.lon, short: "Z", label: stop.name, color: MODE_COLOR[stop.modes[0] ?? "bus"] }] : []),
     ],
     [destinations, stop],
   );
+  const origin = user ?? stop ?? center;
   return (
     <VectorMap
       className={className}
@@ -40,23 +69,74 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
       user={user}
       points={points}
       liveVehicles={liveVehicles}
-      label="Mapa okolí s živými vozy a mými cíli"
+      toggle3d={false}
+      label="Mapa okolí s živými vozy a mými cíli. Klepnutím na místo hledáš spoje tam."
       onPointClick={(id) => {
         const d = destinations.find((x) => `d:${x.id}` === id);
         if (d) onDestination(d);
       }}
       onReady={(c) => {
         ctx.current = c;
+        setIs3d(false);
+        const onClick = (e: MapMouseEvent) => {
+          const m = c.map;
+          const box: [[number, number], [number, number]] = [
+            [e.point.x - 10, e.point.y - 10],
+            [e.point.x + 10, e.point.y + 10],
+          ];
+          const has = (ids: string[]) => ids.filter((l) => m.getLayer(l));
+          // vůz (karta vozu) a vlastní body mají vlastní obsluhu
+          if (m.queryRenderedFeatures(box, { layers: has(["vozy", "body", "body-zkratka"]) }).length) return;
+          const hit = m.queryRenderedFeatures(box, { layers: has(["zastavky", "zastavky-nazvy"]) })[0];
+          const name = hit?.properties?.name as string | undefined;
+          const ll = { lat: e.lngLat.lat, lon: e.lngLat.lng };
+          const st = name ? stopsRef.current.filter((s) => s.name === name).sort((a, b) => haversine(a, ll) - haversine(b, ll))[0] : undefined;
+          if (st) pickRef.current({ name: st.name, lat: st.lat, lon: st.lon, stopId: st.id });
+          else {
+            // místo bez zastávky: pojmenuj podle nejbližší zastávky
+            let best: { s: Stop; d: number } | null = null;
+            for (const s of stopsRef.current) {
+              const d = haversine(s, ll);
+              if (!best || d < best.d) best = { s, d };
+            }
+            pickRef.current({ ...ll, name: best ? `Bod na mapě · ${Math.round(best.d)} m od ${best.s.name}` : "Bod na mapě" });
+          }
+        };
+        c.map.on("click", onClick);
+        return () => {
+          c.map.off("click", onClick);
+        };
       }}
     >
-      <button
-        type="button"
-        onClick={() => ctx.current?.map.flyTo({ center: [(user ?? center).lon, (user ?? center).lat], zoom: 15.5, pitch: 0, duration: 900 })}
-        className="absolute right-2 top-[max(0.5rem,env(safe-area-inset-top))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-card/95 shadow-card active:scale-95"
-        aria-label="Zpět na mou polohu"
-      >
-        <LocateFixed className="h-5 w-5 text-bus" />
-      </button>
+      <div className="pointer-events-none absolute inset-x-2 top-[max(0.5rem,env(safe-area-inset-top))] z-10 space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <div className="pointer-events-auto min-w-0 flex-1">{top}</div>
+          <button
+            type="button"
+            onClick={() => ctx.current?.map.flyTo({ center: [origin.lon, origin.lat], zoom: 15.5, duration: 900 })}
+            className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card/95 shadow-card active:scale-95"
+            aria-label="Zpět na mou polohu"
+          >
+            <LocateFixed className="h-5 w-5 text-bus" />
+          </button>
+        </div>
+        <div className="pointer-events-auto flex w-fit flex-wrap items-start gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !is3d;
+              setIs3d(next);
+              ctx.current?.set3d(next);
+            }}
+            aria-pressed={is3d}
+            className="flex h-9 items-center gap-1 rounded-full bg-card/95 px-3 text-xs font-extrabold shadow-card active:scale-95"
+            aria-label={is3d ? "Přepnout mapu do 2D" : "Přepnout mapu do 3D"}
+          >
+            <Box className={`h-4 w-4 ${is3d ? "text-accent" : "text-muted"}`} /> {is3d ? "3D" : "2D"}
+          </button>
+          <ReachButton getMap={() => ctx.current?.map ?? null} origin={origin} />
+        </div>
+      </div>
     </VectorMap>
   );
 }

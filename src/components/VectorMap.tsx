@@ -163,6 +163,8 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
         map.touchZoomRotate.disableRotation();
         map.addControl(new lib.NavigationControl({ showCompass: false }), "bottom-right");
         map.getCanvas().addEventListener("webglcontextlost", () => {
+          // starou mapu jsme zrušili sami (přestavba po změně motivu) – to není chyba
+          if (disposed) return;
           contextLost = true;
           lastError = "WebGL kontext ztracen";
           setTilesProblem(true);
@@ -268,6 +270,21 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
     // mapa se staví jednou (a znovu po „Zkusit znovu“); změny bodů řeší efekt níže
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
+
+  // změna motivu (světlý/tmavý v Nastavení nebo v telefonu) → mapu postavit znovu v novém stylu
+  useEffect(() => {
+    const check = () => {
+      if (mapRef.current && mapVariant() !== variantRef.current) setAttempt((a) => a + 1);
+    };
+    const mo = new MutationObserver(check);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", check);
+    return () => {
+      mo.disconnect();
+      mq.removeEventListener("change", check);
+    };
+  }, []);
 
   // změna bodů / zvýrazněného bodu za běhu
   useEffect(() => {

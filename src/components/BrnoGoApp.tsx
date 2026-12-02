@@ -51,6 +51,7 @@ import { TicketSheet } from "./sheets/TicketSheet";
 import { StatsSheet } from "./sheets/StatsSheet";
 import { HomeStatsCard } from "./HomeStatsCard";
 import { Onboarding } from "./Onboarding";
+import type { PickedPlace } from "./PlacePicker";
 import { DepartureBoard } from "./DepartureBoard";
 import dynamic from "next/dynamic";
 import { TripBanner, TripSheet } from "./sheets/TripSheet";
@@ -83,9 +84,18 @@ export function BrnoGoApp() {
   const [online, setOnline] = useState(true);
   const [settingsFocus, setSettingsFocus] = useState<string | null>(null);
   const [board, setBoard] = useState<Stop | null>(null);
+  /** cíl z klepnutí do mapy na úvodní obrazovce */
+  const [searchTo, setSearchTo] = useState<PickedPlace | null>(null);
+  useEffect(() => {
+    if (sheet !== "search") setSearchTo(null);
+  }, [sheet]);
   // tablet / počítač: karty vlevo, mapa vpravo; v telefonu mapa jen v rozložení „Mapa“
   const wide = useMediaQuery("(min-width: 1024px)");
   const mapHome = wide || settings.layout === "map";
+  // s mapou nahoře: nejdřív zastávka a moje cíle, pod nimi hledání a úplně dole mimořádnosti
+  const homeBlocks = mapHome
+    ? [...settings.home.blocks.filter((b) => b !== "search" && b !== "alerts"), ...(["search", "alerts"] as const).filter((b) => settings.home.blocks.includes(b))]
+    : settings.home.blocks;
 
   const stops = useMemo(() => stopsApi.data?.stops ?? [], [stopsApi.data]);
   useEffect(() => setStopNames(stops), [stops]);
@@ -307,7 +317,7 @@ export function BrnoGoApp() {
     {!settings.onboarded && !board && <Onboarding settings={settings} stops={stops} position={location.position} onDone={save} />}
     <div className={wide ? "flex" : ""}>
     {mapHome && (
-      <div className={wide ? "sticky top-0 order-2 h-dvh min-w-0 flex-1" : "fixed inset-x-0 top-0 z-0 h-[62dvh]"}>
+      <div className={wide ? "sticky top-0 order-2 h-dvh min-w-0 flex-1" : "fixed inset-x-0 top-0 z-0 h-[62dvh] touch-none"}>
         <HomeMap
           className="h-full"
           center={position ?? selected?.stop ?? { lat: 49.1951, lon: 16.6068 }}
@@ -320,8 +330,23 @@ export function BrnoGoApp() {
             setDestination(d);
             setSheet("connections");
           }}
+          onPickPlace={(p) => {
+            setSearchTo(p);
+            setSheet("search");
+          }}
+          top={
+            <div className="flex items-center gap-1.5 rounded-full bg-card/95 py-1 pl-1 pr-1 shadow-card backdrop-blur [&_.chip]:py-1">
+              {!online && (
+                <span className="flex shrink-0 items-center gap-1 rounded-full bg-warn px-2.5 py-1 text-xs font-bold text-white">
+                  <WifiOff className="h-3.5 w-3.5" /> Offline
+                </span>
+              )}
+              <div className="min-w-0 flex-1 px-1">
+                <WeatherBar weather={weatherApi.data} error={weatherApi.error} loading={weatherApi.loading} />
+              </div>
+            </div>
+          }
         />
-        {!wide && !online && <span className="absolute left-2 top-[max(0.5rem,env(safe-area-inset-top))] z-10 rounded-full bg-warn px-2.5 py-1 text-xs font-bold text-white shadow-card">Offline</span>}
       </div>
     )}
     <div
@@ -340,7 +365,7 @@ export function BrnoGoApp() {
           <span className="h-1.5 w-10 rounded-full bg-line" />
         </button>
       )}
-      <header className="sticky top-0 z-30 border-b border-line/50 bg-bg pt-safe">
+      {!mapHome && <header className="sticky top-0 z-30 border-b border-line/50 bg-bg pt-safe">
         {/* jen počasí (bez pozdravu a hodin – čas ukazuje telefon) */}
         <div className="flex items-center gap-2 px-4 pb-2.5 pt-2.5">
           {!online && (
@@ -352,11 +377,11 @@ export function BrnoGoApp() {
             <WeatherBar weather={weatherApi.data} error={weatherApi.error} loading={weatherApi.loading} />
           </div>
         </div>
-      </header>
+      </header>}
 
       <main className="space-y-4 px-4 pt-3">
         {tripApi.trip && <TripBanner trip={tripApi.trip} state={tripApi.state} onOpen={() => setSheet("trip")} />}
-        {settings.home.blocks.map((b) => {
+        {homeBlocks.map((b) => {
           switch (b) {
             case "search":
               return (
@@ -375,6 +400,7 @@ export function BrnoGoApp() {
             <MapIcon className="h-5 w-5" /> Mapa
           </button>
         </div>
+        {mapHome && <p className="mt-1.5 px-1 text-xs text-muted">Nebo klepni kamkoli do mapy – na zastávku i na libovolné místo – a hledám spoje tam.</p>}
 
                 </div>
               );
@@ -544,7 +570,11 @@ export function BrnoGoApp() {
       <SearchSheet
         open={sheet === "search" || sheet === "searchMap"}
         startOnMap={sheet === "searchMap"}
-        onClose={closeSheet}
+        initialTo={searchTo}
+        onClose={() => {
+          setSearchTo(null);
+          closeSheet();
+        }}
         stops={stops}
         position={location.position}
         currentStop={selected?.stop ?? null}
