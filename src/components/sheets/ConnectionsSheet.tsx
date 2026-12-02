@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { formatClock } from "@/lib/time";
+import { catchable, catchVerdict, shownWalkMinutes } from "@/lib/catch";
 import type { Destination } from "@/lib/settings";
 import type { ConnectionsResponse, LatLon, Stop } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
@@ -73,7 +74,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           "Spoje"
         )
       }
-      subtitle={stop && destination ? `z ${stop.name} → ${destination.placeName} · na zastávku odhadem ~${Math.max(1, Math.ceil(walkMin))} min` : undefined}
+      subtitle={stop && destination ? `z ${stop.name} → ${destination.placeName} · na zastávku odhadem ~${shownWalkMinutes(walkMin)} min` : undefined}
       footer={
         <button type="button" className="btn-soft w-full" onClick={reload} disabled={loading}>
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Obnovit
@@ -108,7 +109,8 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           const walkTotal = Math.ceil(walkMinutes(haversine(user, destination), walkSpeedKmh, detour) + exitBufferMin);
           if (walkTotal > 45) return null;
           const walkArrival = now + walkTotal * 60_000;
-          const bestArrival = data.connections.length ? Math.min(...data.connections.map((c) => c.arrival)) : Infinity;
+          const reachable = data.connections.filter((c) => catchable(catchVerdict(c.legs[0].departure, c.legs[0].delayMin, c.originWalkMin !== undefined ? c.originWalkMin + exitBufferMin : walkMin, now)));
+          const bestArrival = reachable.length ? Math.min(...reachable.map((c) => c.arrival)) : Infinity;
           const faster = walkArrival <= bestArrival;
           return (
             <p className={`flex items-center gap-2 rounded-xl p-3 text-sm ${faster ? "bg-ok/10 font-semibold text-ok" : "bg-card-2 text-muted"}`}>
@@ -124,18 +126,27 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
             <p className="mt-1 text-muted">{error}</p>
           </div>
         )}
-        {data?.connections.map((c) => (
-          <ConnectionCard
-            key={c.id}
-            connection={c}
-            walkMin={walkMin}
-            now={now}
-            user={user}
-            fastest={data.connections.length > 1 && c.arrival === Math.min(...data.connections.map((x) => x.arrival))}
-            target={destination ? { lat: destination.lat, lon: destination.lon, name: destination.placeName } : null}
-            exitBufferMin={exitBufferMin}
-          />
-        ))}
+        {data && (() => {
+          // co už nestihneš, jde na konec (ztlumeně) – nahoře má být spoj, na který opravdu jdeš
+          const walkFor = (c: (typeof data.connections)[number]) => (c.originWalkMin !== undefined ? c.originWalkMin + exitBufferMin : walkMin);
+          const ok = (c: (typeof data.connections)[number]) => catchable(catchVerdict(c.legs[0].departure, c.legs[0].delayMin, walkFor(c), now));
+          const live = data.connections.filter(ok);
+          const gone = data.connections.filter((c) => !ok(c));
+          const best = live.length > 1 ? Math.min(...live.map((x) => x.arrival)) : null;
+          return [...live, ...gone].map((c) => (
+            <div key={c.id} className={ok(c) ? undefined : "opacity-60"}>
+              <ConnectionCard
+                connection={c}
+                walkMin={walkMin}
+                now={now}
+                user={user}
+                fastest={best !== null && c.arrival === best}
+                target={destination ? { lat: destination.lat, lon: destination.lon, name: destination.placeName } : null}
+                exitBufferMin={exitBufferMin}
+              />
+            </div>
+          ));
+        })()}
         {data && data.connections.length === 0 && data.message && <p className="card p-4 text-sm text-muted">{data.message}</p>}
         {data && <SourceNote source={data.source} />}
       </div>

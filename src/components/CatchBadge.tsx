@@ -1,17 +1,19 @@
 import { catchVerdict } from "@/lib/catch";
 
-/** Štítek „Stíhám to?“ – zelená / oranžová / šedá. */
+const STYLE = {
+  relaxed: { chip: "bg-ok/15 text-ok", dot: "bg-ok" },
+  hurry: { chip: "bg-warn/15 text-warn animate-pulse2", dot: "bg-warn" },
+  run: { chip: "bg-accent/15 text-accent animate-pulse2", dot: "bg-accent" },
+  missed: { chip: "bg-card-2 text-muted", dot: "bg-muted" },
+} as const;
+
+/** Štítek „Stíhám to?“ – zelená / oranžová / červená / šedá. */
 export function CatchBadge({ departure, delayMin, walkMin, now }: { departure: number; delayMin: number | null; walkMin: number; now: number }) {
   const v = catchVerdict(departure, delayMin, walkMin, now);
-  const cls =
-    v.status === "relaxed"
-      ? "bg-ok/15 text-ok"
-      : v.status === "hurry"
-        ? "bg-warn/15 text-warn animate-pulse2"
-        : "bg-card-2 text-muted line-through";
+  const s = STYLE[v.status];
   return (
-    <span className={`chip ${cls}`} role="status">
-      <span className={`h-2 w-2 rounded-full ${v.status === "relaxed" ? "bg-ok" : v.status === "hurry" ? "bg-warn" : "bg-muted"}`} aria-hidden />
+    <span className={`chip ${s.chip}`} role="status">
+      <span className={`h-2 w-2 rounded-full ${s.dot}`} aria-hidden />
       {v.label}
     </span>
   );

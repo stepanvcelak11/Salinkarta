@@ -58,6 +58,15 @@ describe("Stíhám to?", () => {
   it("nestíháš", () => {
     expect(catchVerdict(now + 3 * 60_000, null, 5, now).status).toBe("missed");
   });
+  it("chybí minuta → jen poklusem", () => {
+    expect(catchVerdict(now + 4 * 60_000, null, 5, now).status).toBe("run");
+  });
+  it("verdikt sedí se zobrazenými minutami (za 7 min, chůze ~8 min)", () => {
+    // 7,4 min do odjezdu se ukáže jako „za 7 min“, chůze 7,6 min jako „~8 min“ → poklusem, ne „Vyraz hned“
+    expect(catchVerdict(now + 7.4 * 60_000, null, 7.6, now).status).toBe("run");
+    // 7,6 min → „za 8 min“, chůze 7,6 → „~8 min“ → vyraz hned
+    expect(catchVerdict(now + 7.6 * 60_000, null, 7.6, now).status).toBe("hurry");
+  });
 });
 
 describe("čas", () => {

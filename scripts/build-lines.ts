@@ -7,7 +7,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import type { NetworkData } from "../src/lib/network/model";
-import { routePair, snapEnds, type Profile } from "../src/lib/server/geomRouter";
+import { despike, routePair, snapEnds, type Profile } from "../src/lib/server/geomRouter";
 import type { LatLon, Mode } from "../src/lib/types";
 
 const data = JSON.parse(readFileSync("data/network.gtfs.json", "utf8")) as NetworkData;
@@ -82,7 +82,7 @@ function simplify(p: LatLon[], tol: number): LatLon[] {
       if (!mg) merged.set(mk, (mg = { m: s.mode === "tram" ? 0 : s.mode === "trolleybus" ? 1 : 2, lines: new Set(), coords: null }));
       s.lines.forEach((l) => mg!.lines.add(l));
       // do mapy jen část po silnici/kolejích – bez přípojky k bodu nástupiště (jinak „háček“ u zastávky)
-      const onNet = path ? snapEnds(path) : null;
+      const onNet = path ? despike(snapEnds(path)) : null;
       if (onNet && !mg.coords) mg.coords = simplify(onNet, 1.5).map((p) => [r5(p.lon), r5(p.lat)] as [number, number]);
       if (done % 250 === 0) console.log(`${done}/${segs.size} ok ${ok} · ${Math.round((Date.now() - t0) / 1000)} s`);
     }

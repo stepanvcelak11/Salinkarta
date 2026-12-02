@@ -2,6 +2,7 @@
 
 import { Box, ChevronDown, Clock3, Crosshair, Footprints, LocateFixed, MapPin, RotateCcw } from "lucide-react";
 import { useState } from "react";
+import { shownWalkMinutes } from "@/lib/catch";
 import { formatDistance } from "@/lib/geo";
 import type { RankedStop } from "@/lib/scoring";
 import type { Mode } from "@/lib/types";
@@ -88,7 +89,7 @@ export function StopHeader({ selected, alternatives, isManual, atStopP = null, h
               {hasPosition && (
                 <span className="chip bg-ink text-bg">
                   <Footprints className="h-3.5 w-3.5" />
-                  {Math.max(1, Math.ceil(selected.walkMin))} min · {formatDistance(selected.distanceM)}
+                  {shownWalkMinutes(selected.walkMin)} min · {formatDistance(selected.distanceM)}
                 </span>
               )}
               <ModeIcons modes={selected.stop.modes} className="h-4 w-4" />
@@ -144,7 +145,7 @@ export function StopHeader({ selected, alternatives, isManual, atStopP = null, h
                       <span className="block truncate text-sm font-semibold">{r.stop.name}</span>
                       <span className="block truncate text-xs text-muted">{r.stop.lines.filter((l) => !l.startsWith("N")).slice(0, 8).join(" · ")}</span>
                     </span>
-                    {hasPosition && <span className="shrink-0 text-xs font-semibold tabular-nums text-muted">{Math.max(1, Math.ceil(r.walkMin))} min</span>}
+                    {hasPosition && <span className="shrink-0 text-xs font-semibold tabular-nums text-muted">{shownWalkMinutes(r.walkMin)} min</span>}
                   </button>
                 </li>
               ))}

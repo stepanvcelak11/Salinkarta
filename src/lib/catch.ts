@@ -1,4 +1,4 @@
-export type CatchStatus = "relaxed" | "hurry" | "missed";
+export type CatchStatus = "relaxed" | "hurry" | "run" | "missed";
 
 export interface CatchVerdict {
   status: CatchStatus;
@@ -8,19 +8,27 @@ export interface CatchVerdict {
 }
 
 /**
+ * Minuty, jak se ukazují v aplikaci („za 7 min“, „~8 min na zastávku“). Verdikt se počítá
+ * ze stejných zaokrouhlených čísel, aby si štítek a zobrazené minuty nikdy neodporovaly
+ * (dřív „za 7 min“ + „~8 min na zastávku“ jednou dalo „Vyraz hned!“ a jindy „Nestihneš“).
+ */
+export const shownMinutes = (min: number) => Math.max(0, Math.round(min));
+export const shownWalkMinutes = (walkMin: number) => Math.max(1, Math.round(walkMin));
+
+/**
  * „Stíhám to?“ – porovná čas do odjezdu (vč. zpoždění) s odhadem času chůze.
- * zelená: vyraz do X min (rezerva ≥ 2 min), oranžová: vyraz hned (0–2 min), šedá: nestihneš.
+ * zelená: vyraz do X min (rezerva ≥ 2 min), oranžová: vyraz hned (0–1 min),
+ * červená: chybí minuta – jen poklusem, šedá: nestihneš.
  */
 export function catchVerdict(departureMs: number, delayMin: number | null, walkMin: number, nowMs: number): CatchVerdict {
   const effectiveDeparture = departureMs + Math.max(0, delayMin ?? 0) * 60_000;
-  const untilDepartureMin = (effectiveDeparture - nowMs) / 60_000;
-  const reserve = untilDepartureMin - walkMin;
-  const reserveMin = Math.floor(reserve);
-  if (untilDepartureMin < walkMin) {
-    return { status: "missed", reserveMin, label: "Nestihneš" };
-  }
-  if (reserve >= 2) {
-    return { status: "relaxed", reserveMin, label: `Vyraz do ${reserveMin} min` };
-  }
-  return { status: "hurry", reserveMin, label: "Vyraz hned!" };
+  const untilRaw = (effectiveDeparture - nowMs) / 60_000;
+  const reserveMin = (untilRaw < 0 ? Math.floor(untilRaw) : shownMinutes(untilRaw)) - shownWalkMinutes(walkMin);
+  if (reserveMin >= 2) return { status: "relaxed", reserveMin, label: `Vyraz do ${reserveMin} min` };
+  if (reserveMin >= 0) return { status: "hurry", reserveMin, label: "Vyraz hned!" };
+  if (reserveMin === -1) return { status: "run", reserveMin, label: "Jen poklusem" };
+  return { status: "missed", reserveMin, label: "Nestihneš" };
 }
+
+/** Půjde to stihnout (i poklusem)? */
+export const catchable = (v: CatchVerdict) => v.status !== "missed";

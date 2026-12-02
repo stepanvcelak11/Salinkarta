@@ -371,23 +371,66 @@ function astar(g: Graph, from: number, to: number): number[] | null {
 const pairCache = new Map<string, LatLon[] | null>();
 
 /** Předpočítané úseky linek (scripts/build-lines.ts) – jízdy MHD se pak nemusí počítat. */
-let prebuilt: Promise<Record<string, [number, number][]>> | null = null;
+interface PrebuiltSeg { profile: string; a: LatLon; b: LatLon; path: [number, number][] }
+let prebuilt: Promise<{ exact: Record<string, [number, number][]>; grid: Map<string, PrebuiltSeg[]> }> | null = null;
+const CELL_DEG = 0.0003; // ~33 m na šířku
+const cellOf = (p: LatLon) => `${Math.floor(p.lat / CELL_DEG)},${Math.floor(p.lon / CELL_DEG)}`;
 function prebuiltPairs() {
-  if (process.env.LINES_FRESH) return Promise.resolve({} as Record<string, [number, number][]>);
+  if (process.env.LINES_FRESH) return Promise.resolve({ exact: {} as Record<string, [number, number][]>, grid: new Map<string, PrebuiltSeg[]>() });
   prebuilt ??= readFile(path.join(process.cwd(), "data", "line-geometry.json"), "utf8")
     .then((t) => (JSON.parse(t) as { pairs: Record<string, [number, number][]> }).pairs)
-    .catch(() => ({}));
+    .catch(() => ({}) as Record<string, [number, number][]>)
+    .then((exact) => {
+      // mřížka podle začátku úseku: jízdní řády se přegenerují při každém buildu a souřadnice
+      // nástupišť se mezi verzemi občas posunou o metr – úsek se pak najde i bez přesné shody
+      const grid = new Map<string, PrebuiltSeg[]>();
+      for (const [k, p] of Object.entries(exact)) {
+        const [profile, sa, sb] = k.split("|");
+        const [alat, alon] = sa.split(",").map(Number);
+        const [blat, blon] = sb.split(",").map(Number);
+        const seg = { profile, a: { lat: alat, lon: alon }, b: { lat: blat, lon: blon }, path: p };
+        const c = cellOf(seg.a);
+        const list = grid.get(c);
+        if (list) list.push(seg);
+        else grid.set(c, [seg]);
+      }
+      return { exact, grid };
+    });
   return prebuilt;
 }
 const k5 = (p: LatLon) => `${(Math.round(p.lat * 1e5) / 1e5).toFixed(5)},${(Math.round(p.lon * 1e5) / 1e5).toFixed(5)}`;
+const distM = (p: LatLon, q: LatLon) => Math.hypot((p.lon - q.lon) * M * Math.cos((p.lat * Math.PI) / 180), (p.lat - q.lat) * M);
+
+/** Předpočítaný úsek: přesná shoda klíče, jinak úsek s oběma konci do 12 m. */
+export async function prebuiltPath(profile: Profile, a: LatLon, b: LatLon): Promise<LatLon[] | null> {
+  const { exact, grid } = await prebuiltPairs();
+  const hit = exact[`${profile}|${k5(a)}|${k5(b)}`];
+  if (hit) return hit.map(([lat, lon]) => ({ lat, lon }));
+  const la = Math.floor(a.lat / CELL_DEG), lo = Math.floor(a.lon / CELL_DEG);
+  let best: PrebuiltSeg | null = null;
+  let bd = Infinity;
+  for (let i = -1; i <= 1; i++)
+    for (let j = -1; j <= 1; j++)
+      for (const s of grid.get(`${la + i},${lo + j}`) ?? []) {
+        if (s.profile !== profile) continue;
+        const da = distM(a, s.a), db = distM(b, s.b);
+        if (da <= 12 && db <= 12 && da + db < bd) (bd = da + db), (best = s);
+      }
+  if (!best) return null;
+  const pts = best.path.map(([lat, lon]) => ({ lat, lon }));
+  // konce na skutečná nástupiště
+  pts[0] = a;
+  pts[pts.length - 1] = b;
+  return pts;
+}
 
 /** Trasa mezi dvěma body po síti profilu; null = nenašlo se (klient nechá přímku). */
 export async function routePair(profile: Profile, a: LatLon, b: LatLon, opts: { maxM?: number; maxTiles?: number } = {}): Promise<LatLon[] | null> {
   const key = `${profile}|${a.lat.toFixed(5)},${a.lon.toFixed(5)}|${b.lat.toFixed(5)},${b.lon.toFixed(5)}`;
   if (pairCache.has(key)) return pairCache.get(key)!;
   if (profile !== "walk") {
-    const pre = (await prebuiltPairs())[`${profile}|${k5(a)}|${k5(b)}`];
-    if (pre) return pre.map(([lat, lon]) => ({ lat, lon }));
+    const pre = await prebuiltPath(profile, a, b);
+    if (pre) return pre;
   }
   const kx = M * Math.cos((a.lat * Math.PI) / 180);
   const straight = Math.hypot((b.lon - a.lon) * kx, (b.lat - a.lat) * M);
@@ -468,24 +511,49 @@ async function attempt(profile: Profile, a: LatLon, b: LatLon, straight: number,
 }
 
 /**
- * Konce jízdy „na síť“: koncový bod (nástupiště leží pár metrů vedle silnice/koleje) se promítne
- * na směr prvního/posledního úseku. Zmizí háček k nástupišti, ale čára zůstane celá
- * (dřív se konce zahazovaly – na rovné ulici po zjednodušení to uřízlo skoro celý úsek).
+ * Konce jízdy „na síť“: nástupiště leží pár metrů vedle silnice/koleje, takže trasa začíná
+ * krátkou přípojkou („háčkem“) z bodu nástupiště na síť. Ta se zahodí – ale jen když je to
+ * opravdu háček (krátký a ostře zalomený). Dřív se konec promítal na směr dalšího úseku;
+ * když byl ten úsek krátký kus oblouku, promítnutý bod „přestřelil“ o desítky metrů a v mapě
+ * vznikl bodec (např. u České nebo u Nerudovy).
  */
 export function snapEnds(path: LatLon[]): LatLon[] {
   if (path.length < 3) return path;
   const kx = M * Math.cos((path[0].lat * Math.PI) / 180);
-  const proj = (p: LatLon, a: LatLon, b: LatLon): LatLon => {
-    const ax = a.lon * kx, ay = a.lat * M, bx = b.lon * kx, by = b.lat * M;
-    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
-    if (l2 < 1) return a;
-    const t = Math.min(1, ((p.lon * kx - ax) * dx + (p.lat * M - ay) * dy) / l2);
-    return { lat: (ay + t * dy) / M, lon: (ax + t * dx) / kx };
+  const v = (p: LatLon, q: LatLon) => [(q.lon - p.lon) * kx, (q.lat - p.lat) * M] as const;
+  const isHook = (end: LatLon, net: LatLon, next: LatLon) => {
+    const [ax, ay] = v(end, net);
+    const [bx, by] = v(net, next);
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la < 0.5) return true;
+    if (la > 30 || lb < 0.5) return false;
+    const cos = (ax * bx + ay * by) / (la * lb);
+    return cos < Math.cos((45 * Math.PI) / 180); // zalomení o víc než 45°
   };
+  let lo = 0, hi = path.length - 1;
+  if (isHook(path[0], path[1], path[2])) lo = 1;
+  if (hi - lo >= 2 && isHook(path[hi], path[hi - 1], path[hi - 2])) hi -= 1;
+  return path.slice(lo, hi + 1);
+}
+
+/**
+ * Odstraní „bodce“: vrchol, ve kterém se čára otočí skoro o 180° a jedno z ramen je krátké
+ * (přípojka na vedlejší kolej, napojení úseků u zastávky na rohu). Vozidlo se tak neotáčí.
+ */
+export function despike(path: LatLon[]): LatLon[] {
+  if (path.length < 3) return path;
+  const kx = M * Math.cos((path[0].lat * Math.PI) / 180);
   const out = path.slice();
-  out[0] = proj(path[0], path[1], path[2]);
-  const n = path.length;
-  out[n - 1] = proj(path[n - 1], path[n - 2], path[n - 3]);
+  for (let i = 1; i < out.length - 1; ) {
+    const a = out[i - 1], b = out[i], c = out[i + 1];
+    const ax = (b.lon - a.lon) * kx, ay = (b.lat - a.lat) * M, bx = (c.lon - b.lon) * kx, by = (c.lat - b.lat) * M;
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    const spike = la > 0.1 && lb > 0.1 && Math.min(la, lb) < 40 && (ax * bx + ay * by) / (la * lb) < -0.87;
+    if (spike) {
+      out.splice(i, 1);
+      if (i > 1) i--;
+    } else i++;
+  }
   return out;
 }
 
@@ -506,5 +574,5 @@ export async function routeChain(profile: Profile, pts: LatLon[]): Promise<{ pat
       } else out.push(...part.slice(1));
     } else out.push(pts[i + 1]);
   });
-  return { path: out, matched };
+  return { path: profile === "walk" ? out : despike(out), matched };
 }

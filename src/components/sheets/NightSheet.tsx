@@ -118,7 +118,7 @@ export function NightSheet({ open, onClose, home, position, stopId, now, walkSpe
             <div className="mt-3 space-y-1 text-sm text-white/90">
               <AccessLine option={best} />
               <span className="flex items-center gap-1.5">
-                <Home className="h-4 w-4" /> doma asi v {formatClock(best.arrival)} (vystup {best.nightLeg.toStopName})
+                <Home className="h-4 w-4" /> doma asi v {formatClock(best.arrival)} (výstup {best.nightLeg.toStopName})
               </span>
             </div>
             {best.nightLeg.fromPlatform && (
