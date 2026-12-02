@@ -154,22 +154,25 @@ function replay(name: string, opts: Partial<MotionOptions>, profiles: Profiles |
   model.setProfiles(profiles);
   const cur = new Map<number, StreamVehicle>();
   const shown = new Map<number, { lat: number; lon: number }>();
-  const errs: number[] = [], naive: number[] = [];
+  const errs: number[] = [], naive: number[] = [], signed: number[] = [];
   const dm = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) => Math.hypot((a.lon - b.lon) * 72800, (a.lat - b.lat) * 111320);
   let simNow = rows[0][0];
   let lastBatch = simNow;
   const stepTo = (t: number) => {
-    while (simNow + 1000 <= t) {
-      simNow += 1000;
-      for (const p of model.step(1, simNow)) shown.set(p.id, p);
+    while (simNow + 500 <= t) {
+      simNow += 500;
+      for (const p of model.step(0.5, simNow)) shown.set(p.id, p);
     }
   };
+  // dávky (stream posílá všechny vozy najednou): po konci dávky model dostane nová data
+  let pendingUpdate = false;
   for (const r of rows) {
-    stepTo(r[0]);
-    if (r[0] - lastBatch > 2000) {
-      model.update(cur.values(), r[0]);
-      lastBatch = r[0];
+    if (pendingUpdate && r[0] - lastBatch > 400) {
+      stepTo(lastBatch + 400);
+      model.update(cur.values(), lastBatch + 400);
+      pendingUpdate = false;
     }
+    stepTo(r[0]);
     const v = toV(r);
     const old = cur.get(v.id);
     if (r[0] >= from && old && (old.lat !== v.lat || old.lon !== v.lon)) {
@@ -177,9 +180,17 @@ function replay(name: string, opts: Partial<MotionOptions>, profiles: Profiles |
       if (s) {
         errs.push(dm(s, v));
         naive.push(dm(old, v));
+        const k = keyOf(v);
+        const tr = k ? trackFor(k) : null;
+        if (tr && keyOf(old) === k) {
+          const a = project(tr, s.lat, s.lon), b = project(tr, v.lat, v.lon);
+          if (a.off < 40 && b.off < 40) signed.push(a.s - b.s);
+        }
       }
     }
     cur.set(v.id, v);
+    lastBatch = r[0];
+    pendingUpdate = true;
   }
   const st = (a: number[]) => {
     const s = [...a].sort((x, y) => x - y);
@@ -187,7 +198,9 @@ function replay(name: string, opts: Partial<MotionOptions>, profiles: Profiles |
     const mean = Math.round(s.reduce((x, y) => x + y, 0) / s.length);
     return `n=${s.length}  průměr ${mean} m  medián ${q(0.5)} m  75 % ${q(0.75)} m  90 % ${q(0.9)} m`;
   };
-  console.log(`${name.padEnd(34)} ${st(errs)}`);
+  const sg = [...signed].sort((x, y) => x - y);
+  const ahead = signed.filter((x) => x > 20).length / signed.length, behind = signed.filter((x) => x < -20).length / signed.length;
+  console.log(`${name.padEnd(34)} ${st(errs)}  | po trase: medián ${Math.round(sg[sg.length >> 1])} m, napřed ${Math.round(ahead * 100)} %, pozadu ${Math.round(behind * 100)} %`);
   return { errs, naive, st };
 }
 
@@ -206,6 +219,9 @@ function replay(name: string, opts: Partial<MotionOptions>, profiles: Profiles |
   replay("+ učení za jízdy z jiných vozů", { useProfiles: false, segmentLearning: true, latency: 0 }, null, split);
   replay("+ naučené tempo úseků", { useProfiles: true, segmentLearning: false, latency: 0 }, profiles, split);
   replay("naučené tempo + učení za jízdy", { useProfiles: true, segmentLearning: true, latency: 0 }, profiles, split);
-  for (const dwell of [10, 25]) replay(`  (jízdní řád, stání ${dwell} s)`, { useProfiles: false, segmentLearning: true, latency: 0, dwell }, null, split);
+  if (process.argv.includes("--variants")) {
+    for (const latency of [3, 6, 10]) replay(`  předstih ${latency} s`, { latency }, profiles, split);
+    for (const maxAhead of [25, 70]) replay(`  max. dopředu ${maxAhead} s`, { latency: 0, maxAhead }, profiles, split);
+  }
   process.exit(0);
 })();

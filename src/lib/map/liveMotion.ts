@@ -35,7 +35,7 @@ export interface MotionOptions {
   segmentLearning: boolean;
 }
 
-export const DEFAULT_MOTION: MotionOptions = { dwell: 18, latency: 6, maxAhead: 45, useProfiles: true, segmentLearning: true };
+export const DEFAULT_MOTION: MotionOptions = { dwell: 18, latency: 6, maxAhead: 30, useProfiles: true, segmentLearning: true };
 
 /** naučené tempo: segKey → sekundy strávené v každém z BINS dílků úseku */
 export type Profiles = Record<string, number[]>;
