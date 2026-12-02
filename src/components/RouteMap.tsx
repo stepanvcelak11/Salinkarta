@@ -26,16 +26,27 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
   if (target && lastPath?.length) pts.push(target);
   const live = useMapPrefs().liveVehicles;
   const ctxRef = useRef<ReadyCtx | null>(null);
+  /** skutečný tvar první jízdy (po kolejích/silnici) – pro směr pohledu ve 3D */
+  const firstGeoRef = useRef<LatLon[] | null>(null);
   const first = connection.legs[0];
   const boardAt: LatLon | null = first.fromPlatform ?? firstPath?.[0] ?? null;
   if (!pts.length) return null;
 
-  /** pohled ve 3D na nástupiště: kamera za tebou, díváš se k nástupišti (nebo podél ulice) */
+  /**
+   * Pohled ve 3D na nástupiště: podél ulice proti směru jízdy – vidíš nástupiště i vůz, který
+   * přijíždí (pohled „od tebe“ často mířil přes blok domů a nástupiště schovala budova).
+   */
   const platform3d = () => {
     const ctx = ctxRef.current;
     if (!ctx || !boardAt) return;
-    const from = user && distM(user, boardAt) > 25 ? user : firstPath?.[1] ? { lat: 2 * boardAt.lat - firstPath[1].lat, lon: 2 * boardAt.lon - firstPath[1].lon } : null;
-    ctx.set3d(true, { center: boardAt, bearing: from ? bearingDeg(from, boardAt) : undefined, zoom: 18, pitch: 64 });
+    // směr odjezdu z prvních ~40 m skutečného tvaru trasy (jinak k příští zastávce)
+    const geo = firstGeoRef.current ?? firstPath ?? [];
+    let ahead: LatLon | null = null;
+    for (const q of geo) if (distM(boardAt, q) > 40) { ahead = q; break; }
+    ahead ??= firstPath?.[1] ?? null;
+    // kamera za nástupištěm ve směru jízdy, dívá se zpět – odkud vůz přijede
+    const bearing = ahead ? bearingDeg(ahead, boardAt) : user && distM(user, boardAt) > 25 ? bearingDeg(user, boardAt) : undefined;
+    ctx.set3d(true, { center: boardAt, bearing, zoom: 18, pitch: 58 });
   };
 
   return (
@@ -61,7 +72,8 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
           const dLat = r / 111_320, dLon = r / kx;
           const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([a, b]) => [boardAt.lon + a * dLon, boardAt.lat + b * dLat]);
           map.addSource("majak", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } } });
-          map.addLayer({ id: "majak", type: "fill-extrusion", source: "majak", minzoom: 15, paint: { "fill-extrusion-color": first.night ? NIGHT_COLOR : MODE_COLOR[first.mode], "fill-extrusion-height": 14, "fill-extrusion-opacity": 0.85 } });
+          // vysoký, ať přečnívá okolní domy
+          map.addLayer({ id: "majak", type: "fill-extrusion", source: "majak", minzoom: 15, paint: { "fill-extrusion-color": first.night ? NIGHT_COLOR : MODE_COLOR[first.mode], "fill-extrusion-height": 32, "fill-extrusion-opacity": 0.85 } });
         }
         const halo = PALETTES[variant].textHalo;
         const walks: GeoJSON.Feature[] = [];
@@ -122,6 +134,7 @@ export function RouteMap({ connection, user, target }: { connection: Connection;
           fetchGeometry(j.profile, j.pts).then((geo) => {
             if (!alive || !geo) return;
             j.list[j.i] = line(geo, (j.list[j.i].properties ?? {}) as Record<string, string>);
+            if (j.list === rides && j.i === 0) firstGeoRef.current = geo;
             const src = map.getSource(j.list === rides ? "jizda" : "pesky") as GeoJSONSource | undefined;
             src?.setData({ type: "FeatureCollection", features: j.list });
           });
