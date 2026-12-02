@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Map as MapIcon, MoonStar, Search, WifiOff } from "lucide-react";
+import { ChevronRight, Map as MapIcon, MoonStar, Search, SlidersHorizontal, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { useLocation } from "@/hooks/useLocation";
@@ -46,6 +46,7 @@ import { RescueSheet } from "./sheets/RescueSheet";
 import { SettingsSheet } from "./sheets/SettingsSheet";
 import { TicketSheet } from "./sheets/TicketSheet";
 import { StatsSheet } from "./sheets/StatsSheet";
+import { HomeStatsCard } from "./HomeStatsCard";
 import { TripBanner, TripSheet } from "./sheets/TripSheet";
 
 type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "brno3d" | "departures" | "import" | "trip" | null;
@@ -297,6 +298,12 @@ export function BrnoGoApp() {
       </header>
 
       <main className="space-y-4 px-4 pt-3">
+        {tripApi.trip && <TripBanner trip={tripApi.trip} state={tripApi.state} onOpen={() => setSheet("trip")} />}
+        {settings.home.blocks.map((b) => {
+          switch (b) {
+            case "search":
+              return (
+                <div key={b}>
         <div className="flex w-full items-stretch overflow-hidden rounded-2xl border border-line/70 bg-card shadow-card">
           <button type="button" onClick={() => setSheet("search")} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition active:bg-card-2">
             <Search className="h-5 w-5 shrink-0 text-accent" />
@@ -312,10 +319,13 @@ export function BrnoGoApp() {
           </button>
         </div>
 
-        {tripApi.trip && <TripBanner trip={tripApi.trip} state={tripApi.state} onOpen={() => setSheet("trip")} />}
-
-        <DisruptionBanner items={activeDisruptions} onOpen={() => setSheet("disruptions")} />
-
+                </div>
+              );
+            case "alerts":
+              return <DisruptionBanner key={b} items={activeDisruptions} onOpen={() => setSheet("disruptions")} />;
+            case "stop":
+              return (
+                <div key={b} className="space-y-4">
         <StopHeader
           selected={selected}
           alternatives={alternatives}
@@ -346,6 +356,11 @@ export function BrnoGoApp() {
           </div>
         )}
 
+                </div>
+              );
+            case "destinations":
+              return (
+                <div key={b}>
         <DestinationGrid
           destinations={orderedDestinations}
           promotedId={promotedId}
@@ -355,6 +370,11 @@ export function BrnoGoApp() {
           walkSpeedKmh={settings.walkSpeedKmh}
           detour={settings.detour}
           style={settings.travelStyle}
+          compact={settings.home.density === "compact"}
+          onEdit={() => {
+            setSettingsFocus("cile");
+            setSheet("settings");
+          }}
           onPick={(d) => {
             logPick(d.id);
             setDestination(d);
@@ -362,8 +382,21 @@ export function BrnoGoApp() {
           }}
         />
 
+                </div>
+              );
+            case "notices":
+              return (
+                <div key={b}>
         <HomeNotices upcoming={upcomingDisruptions} pass={settings.pass} now={now} onDisruptions={() => setSheet("disruptions")} onPass={() => setSheet("ticket")} />
 
+                </div>
+              );
+            case "stats":
+              return <HomeStatsCard key={b} onOpen={() => setSheet("stats")} refreshKey={tripApi.trip?.id ?? "none"} />;
+            case "night":
+              if (settings.home.night === "evening" && !(minutesOfDay >= 20 * 60 || minutesOfDay < 4 * 60)) return null;
+              return (
+                <div key={b}>
         <button
           type="button"
           onClick={() => setSheet("night")}
@@ -380,6 +413,21 @@ export function BrnoGoApp() {
             <span className={`block text-xs ${night ? "text-white/70" : "text-muted"}`}>Noční linky N89–N99 a kdy vyrazit</span>
           </span>
           <ChevronRight className={`h-5 w-5 ${night ? "text-white/70" : "text-muted"}`} />
+        </button>
+                </div>
+              );
+          }
+        })}
+        {/* když by uživatel schoval všechno, aspoň cesta k nastavení */}
+        <button
+          type="button"
+          onClick={() => {
+            setSettingsFocus("domov");
+            setSheet("settings");
+          }}
+          className="mx-auto flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold text-muted transition active:bg-card-2"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" /> Upravit úvodní obrazovku
         </button>
       </main>
 

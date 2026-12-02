@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowDown, ArrowUp, BellRing, Brain, ChevronDown, Gauge, LayoutGrid, Map as MapIcon, MapPin, Minus, Navigation, Palette, Plus, RotateCcw, Save, Smartphone, Star, Ticket, Trash2, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, BellRing, House, ChevronDown, Gauge, LayoutGrid, Map as MapIcon, MapPin, Minus, Navigation, Palette, Plus, RotateCcw, Check, Smartphone, Star, Ticket, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApi } from "@/hooks/useApi";
 import { PRESET_TARGETS, SIMULATED_PLACES } from "@/lib/places";
 import { DEFAULT_SETTINGS, DESTINATION_ICONS, DOCK_ITEMS, DOCK_MAX, settingsSchema, type Destination, type DockItem, type Settings } from "@/lib/settings";
@@ -12,7 +12,7 @@ import { DOCK_META } from "../BottomBar";
 import { DestinationIcon, ICON_LABELS } from "../DestinationIcon";
 import { PlacePicker } from "../PlacePicker";
 import { TravelStyleSlider } from "../TravelStyleSlider";
-import { AppearanceEditor, BackupPanel, NotifyButton, OfflineStatus, ShortcutButton, WhenRules } from "../settings/Extras";
+import { AppearanceEditor, BackupPanel, HomeLayoutEditor, NotifyButton, OfflineStatus, ShortcutButton, WhenRules } from "../settings/Extras";
 import { applyAppearance } from "@/lib/appearance";
 import { clearHabits, pickCounts } from "@/lib/habits";
 import type { Amenity } from "@/lib/types";
@@ -49,7 +49,7 @@ function NumberField({ label, value, step, min, max, suffix, onChange }: { label
   );
 }
 
-type SectionId = "cile" | "lista" | "salinkarta" | "cestovani" | "zastavky" | "poloha" | "mapa" | "vzhled" | "chytre" | "upozorneni" | "prenos";
+type SectionId = "cile" | "lista" | "salinkarta" | "cestovani" | "zastavky" | "poloha" | "mapa" | "vzhled" | "domov" | "upozorneni" | "prenos";
 
 function Switch({ checked, onChange, title, hint }: { checked: boolean; onChange: (v: boolean) => void; title: string; hint: string }) {
   return (
@@ -65,11 +65,26 @@ function Switch({ checked, onChange, title, hint }: { checked: boolean; onChange
   );
 }
 
+/** barva ikony podle sekce – v dlouhém nastavení se líp hledá */
+const SECTION_TINT: Record<SectionId, string> = {
+  cile: "bg-rose-500/15 text-rose-500",
+  domov: "bg-accent/10 text-accent",
+  lista: "bg-sky-500/15 text-sky-500",
+  salinkarta: "bg-red-500/15 text-red-500",
+  cestovani: "bg-emerald-500/15 text-emerald-500",
+  upozorneni: "bg-amber-500/15 text-amber-500",
+  zastavky: "bg-teal-500/15 text-teal-500",
+  poloha: "bg-blue-500/15 text-blue-500",
+  vzhled: "bg-violet-500/15 text-violet-500",
+  mapa: "bg-lime-500/15 text-lime-600",
+  prenos: "bg-slate-500/15 text-slate-500",
+};
+
 function Section({ id, open, onToggle, Icon, title, summary, children }: { id: SectionId; open: boolean; onToggle: (id: SectionId) => void; Icon: typeof Star; title: string; summary: string; children: ReactNode }) {
   return (
     <section id={id} className="card scroll-mt-2 overflow-hidden p-0">
       <button type="button" onClick={() => onToggle(id)} aria-expanded={open} className="flex w-full items-center gap-3 p-3.5 text-left transition active:bg-card-2">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${SECTION_TINT[id]}`}>
           <Icon className="h-5 w-5" />
         </span>
         <span className="min-w-0 flex-1">
@@ -99,7 +114,28 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
       setEditDest(null);
       setOpenSec((focusSection as SectionId | null) ?? null);
     }
-  }, [open, settings]);
+    // jen při otevření – změny se ukládají průběžně (a nesmí zavírat rozbalenou sekci)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // průběžné ukládání: každá platná změna se hned uloží (bez tlačítka Uložit)
+  const firstDraft = useRef(true);
+  useEffect(() => {
+    if (!open) {
+      firstDraft.current = true;
+      return;
+    }
+    if (firstDraft.current) {
+      firstDraft.current = false;
+      return;
+    }
+    const parsed = settingsSchema.safeParse(draft);
+    if (parsed.success) {
+      setError(null);
+      onSave(parsed.data);
+    } else setError(parsed.error.issues.some((i) => i.path[0] === "pass") ? "Odkaz na Brno iD musí začínat https:// – zatím neuloženo." : "Každý cíl musí mít název – zatím neuloženo.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
 
   useEffect(() => {
     if (!open || !focusSection) return;
@@ -109,11 +145,10 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
 
   const dests = [...draft.destinations].sort((a, b) => a.priority - b.priority);
 
-  // náhled vzhledu hned při výběru; bez uložení se po zavření vrátí původní
+  // vzhled hned při výběru
   useEffect(() => {
     if (open) applyAppearance(draft.appearance);
-    else applyAppearance(settings.appearance);
-  }, [open, draft.appearance, settings.appearance]);
+  }, [open, draft.appearance]);
   const [habitCounts, setHabitCounts] = useState<Map<string, number>>(new Map());
   useEffect(() => {
     if (open) setHabitCounts(pickCounts());
@@ -154,14 +189,6 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
       return { ...d, dock: list };
     });
 
-  const save = () => {
-    const parsed = settingsSchema.safeParse(draft);
-    if (!parsed.success) {
-      setError(parsed.error.issues.some((i) => i.path[0] === "pass") ? "Odkaz na Brno iD musí začínat https://" : "Zkontroluj nastavení – každý cíl musí mít název.");
-      return;
-    }
-    if (onSave(parsed.data)) onClose();
-  };
 
   return (
     <BottomSheet
@@ -171,11 +198,16 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
       title="Nastavení"
       footer={
         <div className="flex gap-2">
-          <button type="button" className="btn-soft" onClick={() => setDraft(structuredClone(DEFAULT_SETTINGS))} aria-label="Obnovit výchozí nastavení">
+          <button
+            type="button"
+            className="btn-soft"
+            onClick={() => window.confirm("Vrátit všechno nastavení na výchozí? Cíle, lišta i vzhled se přepíšou.") && setDraft(structuredClone(DEFAULT_SETTINGS))}
+            aria-label="Obnovit výchozí nastavení"
+          >
             <RotateCcw className="h-4 w-4" />
           </button>
-          <button type="button" className="btn-primary flex-1" onClick={save}>
-            <Save className="h-5 w-5" /> Uložit
+          <button type="button" className="btn-primary flex-1" onClick={onClose}>
+            <Check className="h-5 w-5" /> Hotovo
           </button>
         </div>
       }
@@ -183,6 +215,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
       <div className="space-y-2.5">
         {error && <p className="rounded-xl bg-accent/10 p-3 text-sm font-semibold text-accent">{error}</p>}
 
+        <h3 className="px-1 pt-2 text-[11px] font-extrabold uppercase tracking-wider text-muted">Moje Brno</h3>
         <Section id="cile" open={openSec === "cile"} onToggle={toggle} Icon={Star} title="Oblíbené cíle" summary={dests.map((d) => d.label).join(" · ") || "Žádné cíle"}>
           <div className="space-y-2">
             {dests.map((d, i) =>
@@ -297,6 +330,47 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           </div>
         </Section>
 
+        <Section
+          id="domov"
+          open={openSec === "domov"}
+          onToggle={toggle}
+          Icon={House}
+          title="Úvodní obrazovka"
+          summary={`${draft.home.blocks.length} bloků · ${draft.home.density === "compact" ? "kompaktní cíle" : "velké dlaždice"}${draft.smartOrder ? " · učí se" : ""}`}
+        >
+          <HomeLayoutEditor value={draft.home} onChange={(home) => setDraft((d) => ({ ...d, home }))} />
+          <Switch
+            checked={draft.smartOrder}
+            onChange={(v) => setDraft((d) => ({ ...d, smartOrder: v }))}
+            title="Učit se moje cesty"
+            hint="Podle toho, kdy který cíl otevíráš, dám ten pravděpodobný nahoru (ráno Práce, v pátek večer Centrum…). Vlastní časy u cílů mají přednost."
+          />
+          {habitCounts.size > 0 && (
+            <div className="rounded-xl bg-card-2 p-3 text-xs">
+              <p className="font-semibold">Co už vím</p>
+              <ul className="mt-1 space-y-0.5 text-muted">
+                {dests
+                  .filter((d) => habitCounts.get(d.id))
+                  .map((d) => (
+                    <li key={d.id}>
+                      {d.label}: {habitCounts.get(d.id)}× otevřeno
+                    </li>
+                  ))}
+              </ul>
+              <button
+                type="button"
+                className="btn-soft mt-2 min-h-8 w-full text-xs"
+                onClick={() => {
+                  clearHabits();
+                  setHabitCounts(new Map());
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Zapomenout naučené
+              </button>
+            </div>
+          )}
+        </Section>
+
         <Section id="lista" open={openSec === "lista"} onToggle={toggle} Icon={LayoutGrid} title="Spodní lišta" summary={dock.length ? dock.map((x) => DOCK_META[x].label).join(" · ") : "Jen Nastavení"}>
           <p className="text-xs text-muted">Vyber až {DOCK_MAX} nástroje, které chceš mít po ruce. Nastavení zůstává vždy vpravo.</p>
           {dock.length > 0 && (
@@ -386,6 +460,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           </label>
         </Section>
 
+        <h3 className="px-1 pt-2 text-[11px] font-extrabold uppercase tracking-wider text-muted">Na cestě</h3>
         <Section
           id="cestovani"
           open={openSec === "cestovani"}
@@ -419,57 +494,6 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           <Switch checked={draft.alerts.transfer} onChange={(v) => setDraft((d) => ({ ...d, alerts: { ...d.alerts, transfer: v } }))} title="Hlídat přestupy" hint="Podle zpoždění obou vozů poznám, že přestup nestihneš, a hned ukážu náhradu." />
           <Switch checked={draft.alerts.keepAwake} onChange={(v) => setDraft((d) => ({ ...d, alerts: { ...d.alerts, keepAwake: v } }))} title="Displej svítí během cesty" hint="Telefon BrnoGo neuspí, takže upozornění přijdou určitě (stojí trochu baterie)." />
           <NotifyButton />
-        </Section>
-
-        <Section
-          id="chytre"
-          open={openSec === "chytre"}
-          onToggle={toggle}
-          Icon={Brain}
-          title="Chytrá úvodní obrazovka"
-          summary={draft.smartOrder ? "Učí se, kam kdy jezdíš" : "Jen podle pravidel cílů"}
-        >
-          <Switch
-            checked={draft.smartOrder}
-            onChange={(v) => setDraft((d) => ({ ...d, smartOrder: v }))}
-            title="Učit se moje cesty"
-            hint="Podle toho, kdy který cíl otevíráš, dám ten pravděpodobný nahoru (ráno Práce, v pátek večer Centrum…). Vlastní časy u cílů mají přednost."
-          />
-          {habitCounts.size > 0 && (
-            <div className="rounded-xl bg-card-2 p-3 text-xs">
-              <p className="font-semibold">Co už vím</p>
-              <ul className="mt-1 space-y-0.5 text-muted">
-                {dests
-                  .filter((d) => habitCounts.get(d.id))
-                  .map((d) => (
-                    <li key={d.id}>
-                      {d.label}: {habitCounts.get(d.id)}× otevřeno
-                    </li>
-                  ))}
-              </ul>
-              <button
-                type="button"
-                className="btn-soft mt-2 min-h-8 w-full text-xs"
-                onClick={() => {
-                  clearHabits();
-                  setHabitCounts(new Map());
-                }}
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Zapomenout naučené
-              </button>
-            </div>
-          )}
-        </Section>
-
-        <Section
-          id="vzhled"
-          open={openSec === "vzhled"}
-          onToggle={toggle}
-          Icon={Palette}
-          title="Vzhled"
-          summary={`${draft.appearance.theme === "system" ? "Podle telefonu" : draft.appearance.theme === "dark" ? "Tmavý" : "Světlý"} · písmo ${Math.round(draft.appearance.textScale * 100)} %${draft.appearance.reduceMotion ? " · bez animací" : ""}`}
-        >
-          <AppearanceEditor value={draft.appearance} onChange={(appearance) => setDraft((d) => ({ ...d, appearance }))} />
         </Section>
 
         <Section id="zastavky" open={openSec === "zastavky"} onToggle={toggle} Icon={Gauge} title="Výběr nejbližší zastávky" summary={`Okruh ${draft.radiusM} m · šalina ${draft.weights.tram}× · trolejbus ${draft.weights.trolleybus}× · bus ${draft.weights.bus}×`}>
@@ -508,6 +532,18 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           </label>
         </Section>
 
+        <h3 className="px-1 pt-2 text-[11px] font-extrabold uppercase tracking-wider text-muted">Vzhled a mapa</h3>
+        <Section
+          id="vzhled"
+          open={openSec === "vzhled"}
+          onToggle={toggle}
+          Icon={Palette}
+          title="Vzhled"
+          summary={`${draft.appearance.theme === "system" ? "Podle telefonu" : draft.appearance.theme === "dark" ? "Tmavý" : "Světlý"} · písmo ${Math.round(draft.appearance.textScale * 100)} %${draft.appearance.reduceMotion ? " · bez animací" : ""}`}
+        >
+          <AppearanceEditor value={draft.appearance} onChange={(appearance) => setDraft((d) => ({ ...d, appearance }))} />
+        </Section>
+
         <Section
           id="mapa"
           open={openSec === "mapa"}
@@ -530,6 +566,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           />
         </Section>
 
+        <h3 className="px-1 pt-2 text-[11px] font-extrabold uppercase tracking-wider text-muted">Záloha</h3>
         <Section id="prenos" open={openSec === "prenos"} onToggle={toggle} Icon={Smartphone} title="Přenos do jiného telefonu" summary="QR kód nebo odkaz s celým nastavením">
           <BackupPanel
             settings={settings}
@@ -551,7 +588,7 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           ) : (
             <p className="mt-1">Načítám…</p>
           )}
-          <p className="mt-1">Nastavení je uložené jen v tomto zařízení.</p>
+          <p className="mt-1">Změny se ukládají hned. Nastavení je jen v tomto zařízení.</p>
           <OfflineStatus />
         </section>
       </div>

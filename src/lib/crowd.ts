@@ -70,4 +70,5 @@ export function estimateCrowd(line: string, mode: Mode, atMs: number): CrowdEsti
   return { level: toLevel(score), mine: false };
 }
 
-const toLevel = (s: number): CrowdLevel => (s < 0.45 ? 1 : s < 0.8 ? 2 : 3);
+// „plno“ jen ve skutečné špičce na páteřních linkách, jinak spíš „obsazeno“
+const toLevel = (s: number): CrowdLevel => (s < 0.45 ? 1 : s < 1.02 ? 2 : 3);

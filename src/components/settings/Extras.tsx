@@ -1,12 +1,12 @@
 "use client";
 
-import { BellRing, Check, Copy, Download, Plus, QrCode, ScanLine, Share2, Smartphone, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BellRing, Check, Copy, Download, EyeOff, Plus, QrCode, ScanLine, Share2, Smartphone, X } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import { backupUrl, decodeBackup, encodeBackup, extractBackup } from "@/lib/backup";
 import { offlineInfo, prefetchOffline, prefetchTiles, type OfflineInfo } from "@/lib/offline/timetable";
 import { askNotify, notifyPermission, type NotifyPermission } from "@/lib/notify";
-import { ACCENT_RGB, ACCENTS, type Destination, type Settings } from "@/lib/settings";
+import { ACCENT_RGB, ACCENTS, HOME_BLOCKS, type Destination, type HomeBlock, type Settings } from "@/lib/settings";
 import type { Amenity } from "@/lib/types";
 import { ScanView } from "../PlacesShare";
 
@@ -282,5 +282,96 @@ export function OfflineStatus() {
       </button>
       {failed && <p className="text-accent">Stažení se nepovedlo – zkus to s připojením k internetu.</p>}
     </div>
+  );
+}
+
+const BLOCK_META: Record<HomeBlock, { label: string; hint: string }> = {
+  search: { label: "Hledání spojení", hint: "pole „Kam pojedeš?“ a mapa" },
+  alerts: { label: "Mimořádnosti", hint: "jen když se týkají tvých linek" },
+  stop: { label: "Moje zastávka", hint: "nejbližší zastávka, linky, odjezdy" },
+  destinations: { label: "Oblíbené cíle", hint: "spoje jedním klepnutím" },
+  notices: { label: "Upozornění dopředu", hint: "plánované výluky, konec Šalinkarty" },
+  stats: { label: "Moje MHD", hint: "kolik jsi tento měsíc najezdil" },
+  night: { label: "Poslední rozjezd domů", hint: "noční linky a kdy vyrazit" },
+};
+
+/** Co je na úvodní obrazovce a v jakém pořadí. */
+export function HomeLayoutEditor({ value, onChange }: { value: Settings["home"]; onChange: (h: Settings["home"]) => void }) {
+  const shown = value.blocks;
+  const hidden = HOME_BLOCKS.filter((b) => !shown.includes(b));
+  const move = (b: HomeBlock, dir: -1 | 1) => {
+    const list = [...shown];
+    const i = list.indexOf(b), j = i + dir;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    onChange({ ...value, blocks: list });
+  };
+  return (
+    <>
+      <div>
+        <span className="label">Na obrazovce (shora dolů)</span>
+        <ul className="space-y-1.5">
+          {shown.map((b, i) => (
+            <li key={b} className="flex items-center gap-2 rounded-xl bg-card-2 px-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold">{BLOCK_META[b].label}</span>
+                <span className="block truncate text-[11px] text-muted">{BLOCK_META[b].hint}</span>
+              </span>
+              <button type="button" className="btn-soft h-8 min-h-8 w-8 bg-card p-0" onClick={() => move(b, -1)} disabled={i === 0} aria-label={`${BLOCK_META[b].label} výš`}>
+                <ArrowUp className="h-4 w-4" />
+              </button>
+              <button type="button" className="btn-soft h-8 min-h-8 w-8 bg-card p-0" onClick={() => move(b, 1)} disabled={i === shown.length - 1} aria-label={`${BLOCK_META[b].label} níž`}>
+                <ArrowDown className="h-4 w-4" />
+              </button>
+              <button type="button" className="btn-soft h-8 min-h-8 w-8 bg-card p-0 text-muted" onClick={() => onChange({ ...value, blocks: shown.filter((x) => x !== b) })} aria-label={`Skrýt ${BLOCK_META[b].label}`}>
+                <EyeOff className="h-4 w-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {hidden.length > 0 && (
+        <div>
+          <span className="label">Skryté – klepnutím přidáš</span>
+          <div className="flex flex-wrap gap-1.5">
+            {hidden.map((b) => (
+              <button key={b} type="button" className="chip bg-card-2 py-1.5 text-ink" onClick={() => onChange({ ...value, blocks: [...shown, b] })}>
+                <Plus className="h-3.5 w-3.5" /> {BLOCK_META[b].label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div>
+        <span className="label">Oblíbené cíle</span>
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-card-2 p-1">
+          {(
+            [
+              ["comfy", "Velké dlaždice"],
+              ["compact", "Kompaktní seznam"],
+            ] as const
+          ).map(([d, l]) => (
+            <button key={d} type="button" onClick={() => onChange({ ...value, density: d })} className={`btn min-h-9 text-xs ${value.density === d ? "bg-card shadow-card" : "text-muted"}`}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <span className="label">Poslední rozjezd domů</span>
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-card-2 p-1">
+          {(
+            [
+              ["always", "Pořád"],
+              ["evening", "Jen večer a v noci"],
+            ] as const
+          ).map(([d, l]) => (
+            <button key={d} type="button" onClick={() => onChange({ ...value, night: d })} className={`btn min-h-9 text-xs ${value.night === d ? "bg-card shadow-card" : "text-muted"}`}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }

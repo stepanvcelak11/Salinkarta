@@ -18,7 +18,7 @@ export function DisruptionBanner({ items, onOpen }: { items: Disruption[]; onOpe
         <AlertTriangle className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-bold">{items.length === 1 ? items[0].title : `${items.length} mimořádnosti na tvých linkách`}</span>
+        <span className="block truncate text-sm font-bold">{items.length === 1 ? items[0].title : `${items.length} ${items.length < 5 ? "mimořádnosti" : "mimořádností"} na tvých linkách`}</span>
         {lines.length > 0 && <span className="block truncate text-xs text-muted">linky {lines.join(", ")}</span>}
       </span>
       <ChevronRight className="h-4 w-4 shrink-0 text-muted" />

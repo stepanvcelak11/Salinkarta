@@ -59,6 +59,11 @@ export const ACCENT_RGB: Record<Accent, [string, string, string]> = {
   pink: ["200 30 110", "255 100 170", "Růžová"],
 };
 
+/** bloky úvodní obrazovky (pořadí = pořadí na obrazovce) */
+export const HOME_BLOCKS = ["search", "alerts", "stop", "destinations", "notices", "stats", "night"] as const;
+export type HomeBlock = (typeof HOME_BLOCKS)[number];
+export const DEFAULT_HOME: HomeBlock[] = ["search", "alerts", "stop", "destinations", "notices", "night"];
+
 export const settingsSchema = z.object({
   version: z.literal(1),
   destinations: z.array(destinationSchema).max(8),
@@ -92,6 +97,16 @@ export const settingsSchema = z.object({
       textScale: z.number().min(0.85).max(1.4).default(1),
       /** bez animací (úvodní obrazovka, částice) */
       reduceMotion: z.boolean().default(false),
+    })
+    .default({}),
+  /** úvodní obrazovka: co a v jakém pořadí ukazovat */
+  home: z
+    .object({
+      blocks: z.array(z.enum(HOME_BLOCKS)).max(HOME_BLOCKS.length).default(DEFAULT_HOME),
+      /** velikost dlaždic cílů */
+      density: z.enum(["comfy", "compact"]).default("comfy"),
+      /** karta Poslední rozjezd: vždy / jen večer a v noci */
+      night: z.enum(["always", "evening"]).default("always"),
     })
     .default({}),
   /** úvodní obrazovka se učí, kam kdy jezdíš */
@@ -137,6 +152,7 @@ export const DEFAULT_SETTINGS: Settings = {
   liveVehicles: true,
   reachMap: false,
   appearance: { theme: "system", accent: "red", textScale: 1, reduceMotion: false },
+  home: { blocks: [...DEFAULT_HOME], density: "comfy", night: "always" },
   smartOrder: true,
   alerts: { leaveLeadMin: 1, alight: true, transfer: true, keepAwake: false },
   weatherAware: true,

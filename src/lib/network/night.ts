@@ -149,8 +149,11 @@ export function findNightOptions(idx: NetworkIndex, q: NightQuery): NightOption[
   });
 
   const seen = new Set<string>();
-  return options
-    .filter((o) => o.leaveBy >= q.nowMs - 30_000)
+  const live = options.filter((o) => o.leaveBy >= q.nowMs - 30_000);
+  // spoj, který je v obojím horší (vyrazíš dřív a doma budeš později), nenabízej
+  const dominated = (o: NightOption) => live.some((p) => p !== o && p.leaveBy >= o.leaveBy && p.arrival <= o.arrival && (p.leaveBy > o.leaveBy || p.arrival < o.arrival));
+  return live
+    .filter((o) => !dominated(o))
     .sort((a, b) => a.leaveBy - b.leaveBy || a.arrival - b.arrival)
     .filter((o) => {
       const key = `${o.nightLeg.line}@${o.nightLeg.departure}`;

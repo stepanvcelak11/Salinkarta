@@ -1,6 +1,6 @@
 "use client";
 
-import { Footprints, Sparkles } from "lucide-react";
+import { ChevronRight, Footprints, Pencil, Sparkles } from "lucide-react";
 import { useApi } from "@/hooks/useApi";
 import { catchable, catchVerdict, legDelay } from "@/lib/catch";
 import type { Destination, DestinationIcon as IconName } from "@/lib/settings";
@@ -91,17 +91,56 @@ function Tile({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, style, on
   );
 }
 
-/** Mřížka dlaždic cílů (2 sloupce) s náhledem nejbližšího spoje. */
-export function DestinationGrid(props: { destinations: Destination[]; promotedId: string | null; stop: Stop | null; now: number; walkMin: number; walkSpeedKmh: number; detour: number; style: TravelStyle; onPick: (d: Destination) => void }) {
-  const { destinations, promotedId, ...rest } = props;
+/** Kompaktní řádek cíle (víc cílů na obrazovce). */
+function Row({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, style, onPick }: TileProps) {
+  return (
+    <button type="button" disabled={!stop} onClick={() => onPick(d)} className={`flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition active:bg-card-2 disabled:opacity-60 ${promoted ? "bg-accent/5" : ""}`}>
+      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${TINT[d.icon]}`}>
+        <DestinationIcon icon={d.icon} className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 truncate text-[15px] font-bold leading-tight">
+          {d.label}
+          {promoted && (
+            <span className="flex h-4 items-center gap-0.5 rounded-full bg-accent px-1.5 text-[9px] font-bold text-white">
+              <Sparkles className="h-2.5 w-2.5" /> teď
+            </span>
+          )}
+        </span>
+        <span className="block truncate text-[11px] text-muted">{d.placeName}</span>
+      </span>
+      <NextPreview d={d} stop={stop} now={now} walkMin={walkMin} walkSpeedKmh={walkSpeedKmh} detour={detour} style={style} />
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
+    </button>
+  );
+}
+
+/** Cíle s náhledem nejbližšího spoje – dlaždice (2 sloupce) nebo kompaktní seznam. */
+export function DestinationGrid(props: { destinations: Destination[]; promotedId: string | null; stop: Stop | null; now: number; walkMin: number; walkSpeedKmh: number; detour: number; style: TravelStyle; onPick: (d: Destination) => void; compact?: boolean; onEdit?: () => void }) {
+  const { destinations, promotedId, compact = false, onEdit, ...rest } = props;
   return (
     <section aria-label="Kam jedeš?">
-      <h2 className="mb-2 px-1 text-sm font-bold text-muted">Kam to bude?</h2>
-      <div className="grid grid-cols-2 gap-2.5">
-        {destinations.map((d, i) => (
-          <Tile key={d.id} d={d} promoted={d.id === promotedId && i === 0} {...rest} />
-        ))}
+      <div className="mb-2 flex items-center justify-between px-1">
+        <h2 className="text-sm font-bold text-muted">Kam to bude?</h2>
+        {onEdit && (
+          <button type="button" onClick={onEdit} className="flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-muted active:bg-card-2" aria-label="Upravit cíle">
+            <Pencil className="h-3 w-3" /> Upravit
+          </button>
+        )}
       </div>
+      {compact ? (
+        <div className="card divide-y divide-line/60 overflow-hidden p-0">
+          {destinations.map((d, i) => (
+            <Row key={d.id} d={d} promoted={d.id === promotedId && i === 0} {...rest} />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2.5">
+          {destinations.map((d, i) => (
+            <Tile key={d.id} d={d} promoted={d.id === promotedId && i === 0} {...rest} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }
