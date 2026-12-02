@@ -3,9 +3,10 @@
 import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { subscribeVehicles } from "../liveStore";
 import type { StreamVehicle } from "../liveVehicles";
-import { MotionModel, type JamRange, type Profiles } from "./liveMotion";
+import { MotionModel, type JamRange, type MotionFrame, type Profiles } from "./liveMotion";
 import { MODE_COLOR, NIGHT_COLOR } from "./runtime";
-import { FONT_B } from "./style";
+import { FONT_B, type MapVariant } from "./style";
+import type { Vehicles3D } from "./vehicles3d";
 
 // naučené tempo úseků (jednou) a kolony (každé 2 min) – sdílené pro všechny mapy
 let profilesP: Promise<Profiles | null> | null = null;
@@ -79,11 +80,17 @@ export interface LiveLayerOptions {
   minzoom?: number;
 }
 
+/** odhlášení vrstvy + přepnutí na 3D modely vozů (při 3D pohledu mapy) */
+export interface LiveHandle {
+  (): void;
+  set3d(on: boolean, variant: MapVariant): void;
+}
+
 /**
  * Přidá do mapy vrstvu živých poloh vozů MHD. Vozy se mezi aktualizacemi (~10 s) plynule
  * přesouvají. Vrací funkci, která vrstvu odhlásí.
  */
-export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): () => void {
+export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): LiveHandle {
   const lines = opts.lines?.length ? new Set(opts.lines.map((l) => l.toUpperCase())) : null;
   for (const [k, color] of Object.entries(ICONS)) if (!map.hasImage(`voz-${k}`)) map.addImage(`voz-${k}`, vehicleIcon(color), { pixelRatio: 2 });
   map.addSource("vozy", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -120,21 +127,31 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): () 
     paint: { "text-color": "#fff" },
   });
 
-  // plynulý pohyb po trase mezi hlášeními (viz liveMotion), vykreslení ~12× za sekundu
+  // plynulý pohyb po trase (viz liveMotion), ikony ~12× za sekundu, 3D modely každý snímek
   const model = new MotionModel();
   loadMotionData(model);
   let raf = 0;
   let last = performance.now();
   let lastDraw = 0;
+  let three: Vehicles3D | null = null;
+  let want3d = false;
   const frame = (ts: number) => {
     raf = requestAnimationFrame(frame);
-    if (ts - lastDraw < 80) return;
+    const live3d = want3d && three && !three.failed();
+    const due = ts - lastDraw >= 80;
+    if (!live3d && !due) return;
     const dt = Math.min(1, (ts - last) / 1000);
     last = ts;
+    const frames: MotionFrame[] = model.step(dt);
+    if (live3d) {
+      three!.setFrames(frames, hl);
+      if (map.getZoom() >= 15) map.triggerRepaint();
+    }
+    if (!due) return;
     lastDraw = ts;
-    const features: GeoJSON.Feature[] = model.step(dt).map((x) => ({
+    const features: GeoJSON.Feature[] = frames.map((x) => ({
       type: "Feature",
-      properties: { id: x.id, line: x.v.line, icon: iconFor(x.v), bearing: x.bearing },
+      properties: { id: x.id, line: x.v.line, icon: iconFor(x.v), bearing: x.bearing, color: ICONS[iconFor(x.v).slice(4) as keyof typeof ICONS] },
       geometry: { type: "Point", coordinates: [x.lon, x.lat] },
     }));
     (map.getSource("vozy") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
@@ -146,9 +163,43 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): () 
     model.update([...all.values()].filter((v) => !lines || lines.has(v.line.toUpperCase())));
   });
 
-  return () => {
+  /** 3D: od přiblížení 15 místo ikon modely vozů (three.js se načte až při prvním zapnutí) */
+  const show3d = (on: boolean) => {
+    if (!map.getLayer("vozy")) return;
+    const z = 15;
+    map.setPaintProperty("vozy", "icon-opacity", on ? ["step", ["zoom"], 1, z, 0] : 1);
+    // číslo linky zůstane nad vozem, jen s obrysem v barvě linky místo ikony
+    map.setPaintProperty("vozy", "text-halo-color", on ? ["step", ["zoom"], "rgba(0,0,0,0)", z, ["get", "color"]] : "rgba(0,0,0,0)");
+    map.setPaintProperty("vozy", "text-halo-width", on ? ["step", ["zoom"], 0, z, 2.2] : 0);
+    map.setPaintProperty("vozy-hl", "circle-opacity", on ? ["step", ["zoom"], 0.45, z, 0] : 0.45);
+    map.setPaintProperty("vozy-hl", "circle-stroke-opacity", on ? ["step", ["zoom"], 1, z, 0] : 1);
+    if (three && map.getLayer("vozy-3d")) map.setLayoutProperty("vozy-3d", "visibility", on ? "visible" : "none");
+  };
+  let loading: Promise<void> | null = null;
+  let disposed = false;
+  const handle = (() => {
+    disposed = true;
     clearInterval(jamTimer);
     unsubscribe();
     if (raf) cancelAnimationFrame(raf);
+    if (three) {
+      if (map.getLayer("vozy-3d")) map.removeLayer("vozy-3d");
+      three.dispose();
+    }
+  }) as LiveHandle;
+  handle.set3d = (on, variant) => {
+    want3d = on;
+    if (on && !three) {
+      loading ??= import("./vehicles3d").then(({ createVehicles3D }) => {
+        if (disposed || !map.getLayer("vozy")) return;
+        three = createVehicles3D(map, variant);
+        map.addLayer(three.layer, "vozy-hl");
+        show3d(want3d);
+      });
+      return;
+    }
+    three?.setVariant(variant);
+    show3d(on && !!three && !three.failed());
   };
+  return handle;
 }

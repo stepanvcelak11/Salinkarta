@@ -46,7 +46,7 @@ export const DEFAULT_MOTION: MotionOptions = { dwell: 18, latency: 6, maxAhead: 
 /** naučené tempo: segKey → sekundy strávené v každém z BINS dílků úseku */
 export type Profiles = Record<string, number[]>;
 
-interface PreparedTrack {
+export interface PreparedTrack {
   at0: number[];
   xy: [number, number][];
   cum: number[];
@@ -132,7 +132,7 @@ export function project(t: PreparedTrack, lat: number, lon: number): { s: number
   return best;
 }
 
-function pointAt(t: PreparedTrack, s: number): { lat: number; lon: number; bearing: number } {
+export function pointAt(t: PreparedTrack, s: number): { lat: number; lon: number; bearing: number } {
   const n = t.cum.length;
   s = Math.max(0, Math.min(t.cum[n - 1], s));
   let i = 1;
@@ -244,6 +244,18 @@ interface Motion {
   pull: number;
   lastLat: number;
   lastLon: number;
+}
+
+/** zobrazená poloha vozu v jednom snímku animace */
+export interface MotionFrame {
+  id: number;
+  v: StreamVehicle;
+  lat: number;
+  lon: number;
+  bearing: number;
+  /** trasa, po které vůz jede (pro 3D: články tramvaje sledují oblouk), a poloha na ní (m) */
+  track: PreparedTrack | null;
+  s: number;
 }
 
 /** Úsek s kolonou: rozsah na trase a poměr rychlosti v koloně. */
@@ -380,8 +392,8 @@ export class MotionModel {
   }
 
   /** posun animace; vrací body k vykreslení */
-  step(dtSec: number, now = Date.now()): { id: number; v: StreamVehicle; lat: number; lon: number; bearing: number }[] {
-    const out: { id: number; v: StreamVehicle; lat: number; lon: number; bearing: number }[] = [];
+  step(dtSec: number, now = Date.now()): MotionFrame[] {
+    const out: MotionFrame[] = [];
     const k = Math.min(1, dtSec / 0.9);
     for (const [id, st] of this.m) {
       const t = st.key ? tracks.get(st.key) : null;
@@ -408,7 +420,7 @@ export class MotionModel {
         st.lon += (st.v.lon - st.lon) * k;
         st.bearing = st.v.bearing;
       }
-      out.push({ id, v: st.v, lat: st.lat, lon: st.lon, bearing: st.bearing });
+      out.push({ id, v: st.v, lat: st.lat, lon: st.lon, bearing: st.bearing, track: t && st.s !== null ? t : null, s: st.s ?? 0 });
     }
     return out;
   }

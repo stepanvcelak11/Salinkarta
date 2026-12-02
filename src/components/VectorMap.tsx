@@ -6,7 +6,7 @@ import { Box, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { buildStyle, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
 import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, tilesUrl, webgl } from "@/lib/map/runtime";
-import { attachLiveVehicles, type LiveLayerOptions } from "@/lib/map/liveLayer";
+import { attachLiveVehicles, type LiveHandle, type LiveLayerOptions } from "@/lib/map/liveLayer";
 import type { LatLon, Stop } from "@/lib/types";
 
 export type MapLib = typeof import("maplibre-gl");
@@ -103,6 +103,8 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
   const [ready, setReady] = useState(false);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  const liveHandleRef = useRef<LiveHandle | null>(null);
+  const variantRef = useRef<MapVariant>("den");
   const liveRef = useRef(liveVehicles);
   liveRef.current = liveVehicles;
   const onPointClickRef = useRef(onPointClick);
@@ -120,7 +122,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
     let disposed = false;
     let map: MlMap | null = null;
     let cleanupReady: void | (() => void);
-    let cleanupLive: (() => void) | null = null;
+    let cleanupLive: LiveHandle | null = null;
     let tileErrors = 0;
     let lastError = "";
     let tilesOk = 0;
@@ -193,9 +195,10 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
             bounds.forEach((p) => b.extend([p.lon, p.lat]));
             map.fitBounds(b, { padding, maxZoom: maxBoundsZoom, duration: 0 });
           }
-          cleanupReady = onReadyRef.current?.({ map, lib, variant, set3d: (on, view) => set3dRef.current(on, view) });
           const live = liveRef.current;
-          if (live) cleanupLive = attachLiveVehicles(map, live === true ? {} : live);
+          variantRef.current = variant;
+          if (live) liveHandleRef.current = cleanupLive = attachLiveVehicles(map, live === true ? {} : live);
+          cleanupReady = onReadyRef.current?.({ map, lib, variant, set3d: (on, view) => set3dRef.current(on, view) });
           setLoading(false);
           setReady(true);
         });
@@ -236,6 +239,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
       window.clearTimeout(watchdog);
       if (typeof cleanupReady === "function") cleanupReady();
       cleanupLive?.();
+      liveHandleRef.current = null;
       map?.remove();
       mapRef.current = null;
     };
@@ -257,6 +261,8 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
     if (!map) return;
     setIs3d(on);
     map.setLayoutProperty("budovy-3d", "visibility", on ? "visible" : "none");
+    // 3D modely vozů a cestující na zastávkách
+    liveHandleRef.current?.set3d(on, variantRef.current);
     if (on) {
       map.dragRotate.enable();
       map.touchZoomRotate.enableRotation();
