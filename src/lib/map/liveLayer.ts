@@ -3,6 +3,7 @@
 import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import { subscribeVehicles } from "../liveStore";
 import type { StreamVehicle } from "../liveVehicles";
+import { loadLineSnap, snapToLine } from "./lineSnap";
 import { MotionModel, type JamRange, type MotionFrame, type Profiles } from "./liveMotion";
 import { MODE_COLOR, NIGHT_COLOR } from "./runtime";
 import { FONT_B, type MapVariant } from "./style";
@@ -130,6 +131,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   // plynulý pohyb po trase (viz liveMotion), ikony ~12× za sekundu, 3D modely každý snímek
   const model = new MotionModel();
   loadMotionData(model);
+  void loadLineSnap();
   let raf = 0;
   let last = performance.now();
   let lastDraw = 0;
@@ -143,6 +145,16 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     const dt = Math.min(1, (ts - last) / 1000);
     last = ts;
     const frames: MotionFrame[] = model.step(dt);
+    // vůz bez vlastní trasy přichyť na nakreslenou trasu jeho linky (jinak stojí vedle koleje)
+    for (const x of frames) {
+      if (x.track) continue;
+      const p = snapToLine(x.v.line, x.lat, x.lon, x.bearing);
+      if (!p) continue;
+      x.lat = p.lat;
+      x.lon = p.lon;
+      x.bearing = p.bearing;
+      x.snapped = true;
+    }
     if (live3d) {
       three!.setFrames(frames, hl);
       if (map.getZoom() >= 15) map.triggerRepaint();
@@ -151,7 +163,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     lastDraw = ts;
     const features: GeoJSON.Feature[] = frames.map((x) => ({
       type: "Feature",
-      properties: { id: x.id, line: x.v.line, icon: iconFor(x.v), bearing: x.bearing, t: x.track ? 1 : 0, color: ICONS[iconFor(x.v).slice(4) as keyof typeof ICONS] },
+      properties: { id: x.id, line: x.v.line, icon: iconFor(x.v), bearing: x.bearing, t: x.track || x.snapped ? 1 : 0, color: ICONS[iconFor(x.v).slice(4) as keyof typeof ICONS] },
       geometry: { type: "Point", coordinates: [x.lon, x.lat] },
     }));
     (map.getSource("vozy") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });

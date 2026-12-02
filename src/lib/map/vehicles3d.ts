@@ -551,7 +551,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     const live = new Set<number>();
     for (const f of frames) {
       // bez trasy (ještě se stahuje) zůstane ikona – hrubá GPS poloha a směr by vůz postavily vedle koleje
-      if (!f.track) continue;
+      if (!f.track && !f.snapped) continue;
       const [x, y] = toLocal(f.lat, f.lon);
       if (Math.hypot(x - cx, y - cy) > RADIUS) continue;
       live.add(f.id);

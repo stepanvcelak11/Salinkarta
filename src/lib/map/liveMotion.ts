@@ -257,6 +257,8 @@ export interface MotionFrame {
   /** trasa, po které vůz jede (pro 3D: články tramvaje sledují oblouk), a poloha na ní (m) */
   track: PreparedTrack | null;
   s: number;
+  /** bez vlastní trasy, ale přichycený na nakreslenou trasu linky */
+  snapped?: boolean;
 }
 
 /** Úsek s kolonou: rozsah na trase a poměr rychlosti v koloně. */
