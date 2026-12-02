@@ -9,7 +9,7 @@ import type { LatLon } from "@/lib/types";
 import { useMapPrefs } from "./MapPrefs";
 
 /** Tlačítko „Kam to stihnu?“: obarví mapu podle toho, kam se odsud dostaneš za 10/20/30 min. */
-export function ReachButton({ getMap, origin, className = "" }: { getMap: () => MlMap | null; origin: LatLon; className?: string }) {
+export function ReachButton({ getMap, origin, className = "", compact = false }: { getMap: () => MlMap | null; origin: LatLon; className?: string; compact?: boolean }) {
   const prefs = useMapPrefs();
   const [reach, setReach] = useState<"off" | "loading" | "on" | "error">("off");
   const toggle = async () => {
@@ -41,12 +41,19 @@ export function ReachButton({ getMap, origin, className = "" }: { getMap: () => 
     }
   };
   return (
-    <div className={`flex flex-col items-start gap-1 ${className}`}>
-      <button type="button" onClick={toggle} aria-pressed={reach === "on"} className={`flex h-9 items-center gap-1 rounded-full px-3 text-xs font-bold shadow-card active:scale-95 ${reach === "on" ? "bg-ink text-bg" : "bg-card/95"}`}>
-        <Timer className="h-4 w-4" /> {reach === "loading" ? "Počítám…" : reach === "on" ? "Skrýt dojezd" : reach === "error" ? "Zkusit znovu" : "Kam to stihnu?"}
+    <div className={`flex flex-col items-start gap-1 ${compact ? "relative" : ""} ${className}`}>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-pressed={reach === "on"}
+        aria-label={compact ? "Kam to stihnu? Obarvit mapu podle dojezdu" : undefined}
+        className={`flex items-center gap-1 rounded-full font-bold shadow-card active:scale-95 ${compact ? "h-8 px-2.5 text-[11px]" : "h-9 px-3 text-xs"} ${reach === "on" ? "bg-ink text-bg" : "bg-card/95"}`}
+      >
+        <Timer className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} />{" "}
+        {reach === "loading" ? (compact ? "…" : "Počítám…") : reach === "on" ? (compact ? "Skrýt" : "Skrýt dojezd") : reach === "error" ? (compact ? "Znovu" : "Zkusit znovu") : compact ? "Dosah" : "Kam to stihnu?"}
       </button>
       {reach === "on" && (
-        <div className="flex gap-1.5 rounded-full bg-card/95 px-2 py-1 text-[10px] font-bold shadow-card">
+        <div className={`flex gap-1.5 whitespace-nowrap rounded-full bg-card/95 px-2 py-1 text-[10px] font-bold shadow-card ${compact ? "absolute right-0 top-full mt-1" : ""}`}>
           {[...REACH_BANDS].reverse().map((b) => (
             <span key={b.min} className="flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: b.color }} /> {b.label}

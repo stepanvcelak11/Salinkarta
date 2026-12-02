@@ -30,8 +30,14 @@ export function describeWeather(code: number): string {
 const fmt = (n: number, d = 0) => n.toFixed(d).replace(".", ",");
 
 /** Kompaktní jednořádkové mikro-počasí pro polohu zastávky. */
-export function WeatherBar({ weather, error, loading }: { weather: Weather | null; error: string | null; loading: boolean }) {
+export function WeatherBar({ weather, error, loading, compact = false }: { weather: Weather | null; error: string | null; loading: boolean; compact?: boolean }) {
   if (!weather) {
+    if (compact)
+      return (
+        <span className="flex items-center gap-1 whitespace-nowrap px-1.5 text-[11px] text-muted" aria-live="polite">
+          <Cloud className="h-3 w-3" /> {loading ? "…" : "–"}
+        </span>
+      );
     return (
       <div className="flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
         <Cloud className="h-3.5 w-3.5" />
@@ -40,6 +46,27 @@ export function WeatherBar({ weather, error, loading }: { weather: Weather | nul
     );
   }
   const rainy = weather.precipitationMm >= 0.1 || (weather.precipitationProbability ?? 0) >= 50;
+  if (compact) {
+    // přes mapu: jen to podstatné, malé – vejde se do jednoho řádku s tlačítky mapy
+    const ic = "h-3 w-3";
+    const prob = weather.precipitationProbability;
+    return (
+      <div className="flex items-center gap-2 whitespace-nowrap px-1.5 text-[11px] font-bold" aria-label={`Počasí: ${describeWeather(weather.weatherCode)}, ${fmt(weather.temperatureC)} °C`}>
+        <span className="flex items-center gap-0.5 text-ink">
+          <WeatherIcon code={weather.weatherCode} isDay={weather.isDay} className={ic} />
+          {fmt(weather.temperatureC)}°
+        </span>
+        <span className={`flex items-center gap-0.5 ${rainy ? "text-bus" : "text-muted"}`} title="Srážky v nejbližší hodině">
+          <Umbrella className={ic} />
+          {weather.precipitationMm >= 0.1 ? `${fmt(weather.precipitationMm, 1)} mm` : prob !== null ? `${Math.round(prob)} %` : "0 mm"}
+        </span>
+        <span className="flex items-center gap-0.5 text-muted" title="Vítr">
+          <Wind className={ic} />
+          {fmt(weather.windMs)} m/s
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap text-xs font-semibold" aria-label={`Počasí: ${describeWeather(weather.weatherCode)}`}>
       <span className="chip bg-card-2 text-ink">

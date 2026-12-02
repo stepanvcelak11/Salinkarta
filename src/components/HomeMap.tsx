@@ -2,7 +2,7 @@
 
 import type { MapMouseEvent } from "maplibre-gl";
 import { Box, LocateFixed } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { haversine } from "@/lib/geo";
 import { MODE_COLOR } from "@/lib/map/runtime";
 import type { Destination } from "@/lib/settings";
@@ -37,13 +37,15 @@ interface Props {
   className?: string;
   /** horní lišta přes mapu (počasí, offline) */
   top?: ReactNode;
+  /** kolik px mapy zespodu zakrývá panel – střed mapy (a poloha) se drží ve viditelné části */
+  bottomInset?: number;
 }
 
 /**
  * Živá mapa okolí na úvodní obrazovce: vozy (klepnutím karta vozu), zastávky a moje cíle.
  * Klepnutí na zastávku nebo kamkoli do mapy hledá spoje tam.
  */
-export function HomeMap({ center, user, stops, destinations, stop, onDestination, onPickPlace, className = "", top }: Props) {
+export function HomeMap({ center, user, stops, destinations, stop, onDestination, onPickPlace, className = "", top, bottomInset = 0 }: Props) {
   const { liveVehicles } = useMapPrefs();
   const ctx = useRef<ReadyCtx | null>(null);
   const [is3d, setIs3d] = useState(false);
@@ -60,6 +62,12 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
     [destinations, stop],
   );
   const origin = user ?? stop ?? center;
+  const insetRef = useRef(bottomInset);
+  insetRef.current = bottomInset;
+  // panel se vysune/stáhne → kamera plynule doladí střed, mapa se nepřekresluje na jinou velikost
+  useEffect(() => {
+    ctx.current?.map.easeTo({ padding: { top: 0, left: 0, right: 0, bottom: bottomInset }, duration: 400 });
+  }, [bottomInset]);
   return (
     <VectorMap
       className={className}
@@ -78,6 +86,7 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
       onReady={(c) => {
         ctx.current = c;
         setIs3d(false);
+        c.map.setPadding({ top: 0, left: 0, right: 0, bottom: insetRef.current });
         const onClick = (e: MapMouseEvent) => {
           const m = c.map;
           const box: [[number, number], [number, number]] = [
@@ -108,34 +117,31 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
         };
       }}
     >
-      <div className="pointer-events-none absolute inset-x-2 top-[max(0.5rem,env(safe-area-inset-top))] z-10 space-y-1.5">
-        <div className="flex items-center gap-1.5">
-          <div className="pointer-events-auto min-w-0 flex-1">{top}</div>
-          <button
-            type="button"
-            onClick={() => ctx.current?.map.flyTo({ center: [origin.lon, origin.lat], zoom: 15.5, duration: 900 })}
-            className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card/95 shadow-card active:scale-95"
-            aria-label="Zpět na mou polohu"
-          >
-            <LocateFixed className="h-5 w-5 text-bus" />
-          </button>
-        </div>
-        <div className="pointer-events-auto flex w-fit flex-wrap items-start gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !is3d;
-              setIs3d(next);
-              ctx.current?.set3d(next);
-            }}
-            aria-pressed={is3d}
-            className="flex h-9 items-center gap-1 rounded-full bg-card/95 px-3 text-xs font-extrabold shadow-card active:scale-95"
-            aria-label={is3d ? "Přepnout mapu do 2D" : "Přepnout mapu do 3D"}
-          >
-            <Box className={`h-4 w-4 ${is3d ? "text-accent" : "text-muted"}`} /> {is3d ? "3D" : "2D"}
-          </button>
-          <ReachButton getMap={() => ctx.current?.map ?? null} origin={origin} />
-        </div>
+      {/* vše v jednom řádku: počasí · 2D/3D · dosah · poloha */}
+      <div className="pointer-events-none absolute inset-x-2 top-[max(0.5rem,env(safe-area-inset-top))] z-10 flex items-start gap-1.5">
+        <div className="pointer-events-auto min-w-0 flex-1">{top}</div>
+        <button
+          type="button"
+          onClick={() => {
+            const next = !is3d;
+            setIs3d(next);
+            ctx.current?.set3d(next);
+          }}
+          aria-pressed={is3d}
+          className="pointer-events-auto flex h-8 shrink-0 items-center gap-0.5 rounded-full bg-card/95 px-2 text-[11px] font-extrabold shadow-card active:scale-95"
+          aria-label={is3d ? "Přepnout mapu do 2D" : "Přepnout mapu do 3D"}
+        >
+          <Box className={`h-3.5 w-3.5 ${is3d ? "text-accent" : "text-muted"}`} /> {is3d ? "3D" : "2D"}
+        </button>
+        <ReachButton compact className="pointer-events-auto shrink-0" getMap={() => ctx.current?.map ?? null} origin={origin} />
+        <button
+          type="button"
+          onClick={() => ctx.current?.map.flyTo({ center: [origin.lon, origin.lat], zoom: 15.5, duration: 900 })}
+          className="pointer-events-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-card/95 shadow-card active:scale-95"
+          aria-label="Zpět na mou polohu"
+        >
+          <LocateFixed className="h-4 w-4 text-bus" />
+        </button>
       </div>
     </VectorMap>
   );

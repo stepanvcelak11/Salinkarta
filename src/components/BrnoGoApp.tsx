@@ -114,7 +114,7 @@ export function BrnoGoApp() {
       if (pull === 0) return;
       e.preventDefault();
       el.style.transition = "none";
-      el.style.transform = `translateY(${pull}px)`;
+      el.style.transform = `translateY(calc(var(--low) + ${pull}px))`;
     };
     const end = () => {
       if (y0 === null) return;
@@ -360,7 +360,7 @@ export function BrnoGoApp() {
     {!settings.onboarded && !board && <Onboarding settings={settings} stops={stops} position={location.position} onDone={save} />}
     <div className={wide ? "flex" : ""}>
     {mapHome && (
-      <div className={wide ? "sticky top-0 order-2 h-dvh min-w-0 flex-1" : `fixed inset-x-0 top-0 z-0 touch-none transition-[height] duration-300 ${lowPanel ? "h-dvh" : "h-[62dvh]"}`}>
+      <div className={wide ? "sticky top-0 order-2 h-dvh min-w-0 flex-1" : "fixed inset-x-0 top-0 z-0 h-dvh touch-none"}>
         <HomeMap
           className="h-full"
           center={position ?? selected?.stop ?? { lat: 49.1951, lon: 16.6068 }}
@@ -373,19 +373,20 @@ export function BrnoGoApp() {
             setDestination(d);
             setSheet("connections");
           }}
+          bottomInset={wide ? 0 : lowPanel ? 184 : Math.round(window.innerHeight * 0.54)}
           onPickPlace={(p) => {
             setSearchTo(p);
             setSheet("search");
           }}
           top={
-            <div className="flex w-fit max-w-full items-center gap-1.5 rounded-full bg-card/95 p-1 shadow-card backdrop-blur [&_.chip]:py-1">
+            <div className="flex h-8 w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full bg-card/95 px-1 shadow-card backdrop-blur">
               {!online && (
-                <span className="flex shrink-0 items-center gap-1 rounded-full bg-warn px-2.5 py-1 text-xs font-bold text-white">
-                  <WifiOff className="h-3.5 w-3.5" /> Offline
+                <span className="flex shrink-0 items-center gap-1 rounded-full bg-warn px-2 py-0.5 text-[11px] font-bold text-white" aria-label="Offline">
+                  <WifiOff className="h-3 w-3" />
                 </span>
               )}
               <div className="min-w-0">
-                <WeatherBar weather={weatherApi.data} error={weatherApi.error} loading={weatherApi.loading} />
+                <WeatherBar compact weather={weatherApi.data} error={weatherApi.error} loading={weatherApi.loading} />
               </div>
             </div>
           }
@@ -399,7 +400,7 @@ export function BrnoGoApp() {
         wide
           ? "order-1 w-[min(36rem,46vw)] shrink-0 border-r border-line/60"
           : mapHome
-            ? `relative z-10 mx-auto max-w-xl rounded-t-3xl bg-bg shadow-sheet transition-[margin,transform] duration-300 ${lowPanel ? "mt-[calc(100dvh-11.5rem)]" : "mt-[46dvh]"}`
+            ? `relative z-10 mx-auto mt-[46dvh] max-w-xl rounded-t-3xl bg-bg shadow-sheet transition-transform duration-[400ms] ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform [transform:translateY(var(--low))] ${lowPanel ? "[--low:calc(54dvh-11.5rem)]" : "[--low:0px]"}`
             : "mx-auto max-w-xl"
       }`}
     >
