@@ -9,6 +9,8 @@ import { useMapPrefs } from "./MapPrefs";
 import { useRef, useState } from "react";
 import { Navigation, Video, X } from "lucide-react";
 import { VectorMap, type ReadyCtx } from "./VectorMap";
+import { RideViewSwitch } from "./RideViewSwitch";
+import type { RideView } from "@/lib/map/liveLayer";
 
 const distM = (a: LatLon, b: LatLon) => Math.hypot((a.lon - b.lon) * 111_320 * Math.cos((a.lat * Math.PI) / 180), (a.lat - b.lat) * 111_320);
 /** azimut z a do b ve stupních (0 = sever) */
@@ -27,6 +29,7 @@ export function RouteMap({ connection, user, target, vehicleId, className = "h-6
   const live = useMapPrefs().liveVehicles;
   const ctxRef = useRef<ReadyCtx | null>(null);
   const [riding, setRiding] = useState(false);
+  const [view, setView] = useState<RideView>("third");
   const hlId = vehicleId ?? connection.legs.find((l) => l.vehicle)?.vehicle?.id ?? null;
   /** skutečný tvar první jízdy (po kolejích/silnici) – pro směr pohledu ve 3D */
   const firstGeoRef = useRef<LatLon[] | null>(null);
@@ -166,12 +169,23 @@ export function RouteMap({ connection, user, target, vehicleId, className = "h-6
               }
               setRiding(true);
               ctx.follow(hlId, () => setRiding(false));
+              ctx.rideView(view);
             }}
             className={`flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-bold shadow-card ${riding ? "bg-accent text-white" : "bg-card"}`}
             aria-pressed={riding}
           >
             {riding ? <X className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5 text-accent" />} {riding ? "Přestat sledovat" : "Jet s vozem"}
           </button>
+        )}
+        {riding && (
+          <RideViewSwitch
+            className="bg-card shadow-card"
+            value={view}
+            onChange={(v) => {
+              setView(v);
+              ctxRef.current?.rideView(v);
+            }}
+          />
         )}
       </div>
     </VectorMap>

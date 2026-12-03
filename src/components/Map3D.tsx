@@ -7,13 +7,15 @@ import { useEffect, useRef, useState } from "react";
 import type { PlatformsResponse } from "@/app/api/platforms/route";
 import type { SheltersResponse } from "@/app/api/shelters/route";
 import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, MODE_COLOR, tilesUrl } from "@/lib/map/runtime";
-import { attachLiveVehicles, type LiveHandle } from "@/lib/map/liveLayer";
+import { attachLiveVehicles, type LiveHandle, type RideView } from "@/lib/map/liveLayer";
+import { RideViewSwitch } from "./RideViewSwitch";
 import { useMapPrefs } from "./MapPrefs";
 import { LiveSourceBadge } from "./LiveSourceBadge";
 import { VehicleCard } from "./VehicleCard";
 import { getVehicle } from "@/lib/liveStore";
 import { buildStops3d, orientFromLines, platformKey, type Orientation } from "@/lib/map/stops3d";
 import { buildStyle, FONT, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
+import { roofLayer, wallsPaint } from "@/lib/map/buildings3d";
 import type { LatLon, Stop } from "@/lib/types";
 
 /** Terén: výškové dlaždice Mapzen/AWS (celý svět, zdarma) – stejné jako 3D pohled AR Geodetu. */
@@ -30,15 +32,9 @@ function style3d(variant: MapVariant, terrain: boolean): StyleSpecification {
     source: "pm",
     "source-layer": "buildings",
     minzoom: 13,
-    paint: {
-      "fill-extrusion-color": P.budova,
-      "fill-extrusion-opacity": 0.92,
-      "fill-extrusion-height": ["coalesce", ["get", "height"], 8],
-      "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
-      "fill-extrusion-vertical-gradient": true,
-    },
-  };
-  S.layers.splice(i, 1, extrusion);
+    paint: wallsPaint(variant) as LayerSpecification["paint"],
+  } as LayerSpecification;
+  S.layers.splice(i, 1, extrusion, roofLayer(variant));
   S.layers = S.layers.filter((l) => l.id !== "budovy-hrana" && l.id !== "cisla-popisna");
   S.sky = {
     "sky-color": light ? "#8fc4f4" : "#0b1220",
@@ -70,6 +66,7 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [terrain, setTerrain] = useState(true);
+  const [rideView, setRideView] = useState<RideView>("third");
   const [pitched, setPitched] = useState(true);
   const [info, setInfo] = useState<string | null>(null);
   const data = useRef<{ platforms: PlatformsResponse | null; shelters: SheltersResponse | null }>({ platforms: null, shelters: null });
@@ -166,6 +163,8 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
           canvasContextAttributes: { antialias: true },
         });
         mapRef.current = map;
+        // ladění: ?mapdebug v adrese zpřístupní mapu v konzoli (window.__map)
+        if (window.location.search.includes("mapdebug")) (window as unknown as { __map?: MlMap }).__map = map;
         map.addControl(new lib.NavigationControl({ visualizePitch: true }), "bottom-right");
         map.on("style.load", () => {
           if (disposed || !map) return;
@@ -270,14 +269,22 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
               setRiding({ id: cardId, line: v?.line ?? "" });
               m.easeTo({ pitch: 66, zoom: Math.max(m.getZoom(), 17.8), duration: 600 });
               h.follow(cardId, () => setRiding(null));
+              h.setRideView(rideView);
             }}
           />
         )}
         {liveOn && !loading && !riding && <LiveSourceBadge className="absolute bottom-2 left-2 z-10" />}
         {riding && (
-          <div className="absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
+          <div className="absolute inset-x-2 bottom-2 z-10 flex flex-wrap items-center gap-2 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
             <Video className="h-4 w-4 shrink-0 text-accent" />
             <span className="min-w-0 flex-1 truncate">Jedeš s vozem linky {riding.line} (č. {riding.id})</span>
+            <RideViewSwitch
+              value={rideView}
+              onChange={(v) => {
+                setRideView(v);
+                liveRef.current?.setRideView(v);
+              }}
+            />
             <button type="button" className="btn-soft min-h-8 px-2.5 text-xs" onClick={() => liveRef.current?.follow(null)}>
               <X className="h-3.5 w-3.5" /> Vystoupit
             </button>

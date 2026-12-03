@@ -1,12 +1,14 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
-import { Box, RotateCw } from "lucide-react";
+import type { GeoJSONSource, LayerSpecification, Map as MlMap } from "maplibre-gl";
+import { roofLayer, wallsPaint } from "@/lib/map/buildings3d";
+import { Box, RotateCw, Video, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { buildStyle, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
 import { addLinesLayer, addStopsLayer, addUserDot, GLYPHS_BASE, hasWebGL, loadMapLib, mapVariant, tilesUrl, webgl } from "@/lib/map/runtime";
-import { attachLiveVehicles, type LiveHandle, type LiveLayerOptions } from "@/lib/map/liveLayer";
+import { attachLiveVehicles, type LiveHandle, type LiveLayerOptions, type RideView } from "@/lib/map/liveLayer";
+import { RideViewSwitch } from "./RideViewSwitch";
 import type { LatLon, Stop } from "@/lib/types";
 import { LiveSourceBadge } from "./LiveSourceBadge";
 import { VehicleCard } from "./VehicleCard";
@@ -21,6 +23,8 @@ export interface ReadyCtx {
   set3d: (on: boolean, view?: { center: LatLon; bearing?: number; zoom?: number; pitch?: number }) => void;
   /** kamera jede s vozem ve 3D („Jedu s vozem“); null = přestat */
   follow: (id: number | null, onEnd?: () => void) => void;
+  /** pohled při jízdě s vozem (řidič / zvenku / uvnitř) */
+  rideView: (v: RideView) => void;
 }
 
 /** Bod na mapě (WC, pítko, parkoviště, vlastní místo…). */
@@ -78,16 +82,11 @@ function add3dBuildings(map: MlMap, variant: MapVariant) {
       "source-layer": "buildings",
       minzoom: 13,
       layout: { visibility: "none" },
-      paint: {
-        "fill-extrusion-color": PALETTES[variant].budova,
-        "fill-extrusion-opacity": 0.92,
-        "fill-extrusion-height": ["coalesce", ["get", "height"], 8],
-        "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
-        "fill-extrusion-vertical-gradient": true,
-      },
-    },
+      paint: wallsPaint(variant) as LayerSpecification["paint"],
+    } as LayerSpecification,
     map.getLayer("cisla-popisna") ? "cisla-popisna" : undefined,
   );
+  map.addLayer(roofLayer(variant, false), map.getLayer("cisla-popisna") ? "cisla-popisna" : undefined);
 }
 
 /**
@@ -107,6 +106,9 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
   const [cardId, setCardId] = useState<number | null>(null);
+  const [view, setView] = useState<RideView>("third");
+  /** jízda spuštěná z karty vozu přímo v téhle mapě (má vlastní lištu) */
+  const [riding, setRiding] = useState<number | null>(null);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const liveHandleRef = useRef<LiveHandle | null>(null);
@@ -158,6 +160,8 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           fadeDuration: 150,
         });
         mapRef.current = map;
+        // ladění: ?mapdebug v adrese zpřístupní mapu v konzoli (window.__map)
+        if (window.location.search.includes("mapdebug")) (window as unknown as { __map?: MlMap }).__map = map;
         // pro automatické testy (Playwright) – poslední otevřená mapa
         (window as unknown as { __brnogoMap?: MlMap }).__brnogoMap = map;
         map.touchZoomRotate.disableRotation();
@@ -217,7 +221,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
             map.on("mouseenter", "vozy", () => map && (map.getCanvas().style.cursor = "pointer"));
             map.on("mouseleave", "vozy", () => map && (map.getCanvas().style.cursor = ""));
           }
-          cleanupReady = onReadyRef.current?.({ map, lib, variant, set3d: (on, view) => set3dRef.current(on, view), follow: (id, onEnd) => followRef.current(id, onEnd) });
+          cleanupReady = onReadyRef.current?.({ map, lib, variant, set3d: (on, view) => set3dRef.current(on, view), follow: (id, onEnd) => followRef.current(id, onEnd), rideView: (v) => rideViewRef.current(v) });
           setLoading(false);
           setReady(true);
         });
@@ -301,6 +305,9 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
     if (!on) liveHandleRef.current?.follow(null);
     setIs3d(on);
     map.setLayoutProperty("budovy-3d", "visibility", on ? "visible" : "none");
+    if (map.getLayer("budovy-strechy")) map.setLayoutProperty("budovy-strechy", "visibility", on ? "visible" : "none");
+    // ve 3D bez čísel popisných – jen by zahlcovala pohled
+    if (map.getLayer("cisla-popisna")) map.setLayoutProperty("cisla-popisna", "visibility", on ? "none" : "visible");
     // 3D modely vozů a cestující na zastávkách
     liveHandleRef.current?.set3d(on, variantRef.current);
     if (on) {
@@ -327,9 +334,16 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
     if (!h) return;
     if (id !== null && !is3d) set3d(true, "keep");
     h.follow(id, onEnd);
+    if (id !== null) h.setRideView(view);
   };
   const followRef = useRef(follow);
   followRef.current = follow;
+  const rideView = (v: RideView) => {
+    setView(v);
+    liveHandleRef.current?.setRideView(v);
+  };
+  const rideViewRef = useRef(rideView);
+  rideViewRef.current = rideView;
 
   if (failed) return <p className="rounded-xl bg-card-2 p-3 text-sm text-muted">{failed}</p>;
 
@@ -371,10 +385,22 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           className="absolute inset-x-2 top-[max(0.5rem,env(safe-area-inset-top))] z-20 mx-auto max-w-sm"
           onClose={() => setCardId(null)}
           onFollow={() => {
-            followRef.current(cardId);
+            const id = cardId;
+            setRiding(id);
+            followRef.current(id, () => setRiding((r) => (r === id ? null : r)));
             setCardId(null);
           }}
         />
+      )}
+      {riding !== null && (
+        <div className="absolute inset-x-2 bottom-12 z-10 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
+          <Video className="h-4 w-4 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 truncate">Jedeš s vozem č. {riding}</span>
+          <RideViewSwitch value={view} onChange={rideView} />
+          <button type="button" className="btn-soft min-h-8 px-2.5 text-xs" onClick={() => followRef.current(null)}>
+            <X className="h-3.5 w-3.5" /> Vystoupit
+          </button>
+        </div>
       )}
       {children}
     </div>

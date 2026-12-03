@@ -15,28 +15,13 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { CustomLayerInterface, Map as MlMap } from "maplibre-gl";
 import { pointAt, type MotionFrame, type PreparedTrack } from "./liveMotion";
 import type { MapVariant } from "./style";
+import { ANCHOR, OX, OY, U, fromLocal, toLocal } from "./local";
+import { createCity, type City, type Obstacle } from "./city3d";
 
 /** od jakého přiblížení se kreslí 3D vozy (níž zůstávají ikony) */
 export const MIN_ZOOM_3D = 15;
 /** do jaké vzdálenosti od středu mapy (m) se vozy a lidé simulují */
 const RADIUS = 1100;
-
-// ---- souřadnice: Mercator kolem pevného bodu v Brně, jednotky ≈ metry -----------------------
-const C = 40075016.686;
-const ANCHOR = { lat: 49.195, lon: 16.608 };
-const mercX = (lon: number) => (lon + 180) / 360;
-const mercY = (lat: number) => {
-  const r = (lat * Math.PI) / 180;
-  return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2;
-};
-const OX = mercX(ANCHOR.lon), OY = mercY(ANCHOR.lat);
-/** metr v jednotkách Mercatoru u kotvy */
-const U = 1 / (C * Math.cos((ANCHOR.lat * Math.PI) / 180));
-const toLocal = (lat: number, lon: number): [number, number] => [(mercX(lon) - OX) / U, (OY - mercY(lat)) / U];
-const fromLocal = (x: number, y: number): [lon: number, lat: number] => {
-  const my = OY - y * U;
-  return [(x * U + OX) * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180) / Math.PI];
-};
 
 // ---- vzhled vozů -------------------------------------------------------------------------
 const COL = {
@@ -157,6 +142,112 @@ function profileOf(s: Spec) {
   const rake = tram ? (s.highFloor ? 0.45 : 0.7) : 0.28;
   const nose = (z: number) => (z <= glassLo ? 0.1 * Math.max(0, 1 - (z - floor) / (glassLo - floor)) ** 2 : rake * Math.min(1, (z - glassLo) / (H - glassLo)) ** 1.6);
   return { floor, glassLo, glassHi, nose };
+}
+
+/**
+ * Interiér jednoho článku (pro pohled řidiče / zevnitř): podlaha, stěny pod okny, otevřená okna
+ * se sloupky, strop se světelnými pásy, u prvního článku kabina s pultem a rámem čelního skla.
+ * Skupiny materiálů: 0 = obložení (barvy vrcholů), 1 = svítidla.
+ */
+function interiorGeometry(s: Spec, i: number): THREE.BufferGeometry {
+  const L = s.sections[i], W = s.width, H = s.height;
+  const first = i === 0, last = i === s.sections.length - 1;
+  const tram = s.kind === "tram";
+  const { floor, glassLo, glassHi } = profileOf(s);
+  const P = { floor: 0x6b6f73, wall: 0xd8d4cb, ceil: 0xeeece6, pillar: 0x3c4045, dash: 0x2b2e31, panel: 0x4a4f55, accent: tram ? 0xc8102e : 0xd8a21c, seatCab: 0x23262a };
+  const t = 0.05, ceil = H - 0.22;
+  const parts: { g: THREE.BufferGeometry; m: number }[] = [];
+  const front = first ? L / 2 - 0.1 : L / 2, rear = last ? -L / 2 + 0.1 : -L / 2;
+  const len = front - rear, mid = (front + rear) / 2;
+  parts.push(box(W - 0.1, len, t, 0, mid, floor - t, P.floor));
+  parts.push(box(W, len, t, 0, mid, ceil, P.ceil));
+  for (const sx of [-1, 1]) {
+    // stěna pod okny a nad okny (u dveří vpravo jen rám)
+    parts.push(box(t, len, glassLo - floor, sx * (W / 2 - 0.06), mid, floor, P.wall));
+    parts.push(box(t, len, ceil - glassHi, sx * (W / 2 - 0.06), mid, glassHi, P.wall));
+    parts.push(box(0.03, len, 0.05, sx * (W / 2 - 0.1), mid, glassLo - 0.02, P.accent));
+    // sloupky mezi okny (jako na karoserii)
+    const n = Math.max(2, Math.round(L / 1.8));
+    for (let k = 1; k < n; k++) parts.push(box(t + 0.02, 0.12, glassHi - glassLo, sx * (W / 2 - 0.06), -L / 2 + (k * L) / n, glassLo, P.pillar));
+    // úchyty / madla podél stropu
+    parts.push(box(0.035, len, 0.035, sx * 0.5, mid, ceil - 0.3, 0xc9ccd0));
+  }
+  // svítidla: dva pásy ve stropě
+  for (const sx of [-0.55, 0.55]) parts.push(box(0.16, len - 0.6, 0.02, sx, mid, ceil - 0.02, 0xffffff, 1));
+  if (last) {
+    // zadní stěna se zadním oknem
+    parts.push(box(W, t, glassLo - floor, 0, rear, floor, P.wall));
+    parts.push(box(W, t, ceil - glassHi, 0, rear, glassHi, P.wall));
+    for (const sx of [-1, 1]) parts.push(box(0.25, t + 0.02, glassHi - glassLo, sx * (W / 2 - 0.15), rear, glassLo, P.pillar));
+  }
+  if (first) {
+    const fy = front;
+    // pod čelním sklem, A-sloupky a horní rám se slunečními clonami
+    parts.push(box(W, t, glassLo - floor + 0.1, 0, fy, floor, P.dash));
+    // čelní sklo je vysoké (horní rám až těsně pod stropem)
+    const top = H - 0.32;
+    for (const sx of [-1, 1]) parts.push(box(0.14, 0.12, top - glassLo + 0.1, sx * (W / 2 - 0.1), fy - 0.05, glassLo - 0.05, P.pillar));
+    parts.push(box(W, 0.14, ceil - top + 0.02, 0, fy - 0.05, top, P.pillar));
+    parts.push(box(0.5, 0.02, 0.13, tram ? 0 : -0.55, fy - 0.15, top - 0.14, 0x2a2d31));
+    // přístrojová deska / řídicí pult – horní hrana kousek nad spodní hranou skla
+    const dx = tram ? 0 : -0.3, dw = tram ? 1.7 : W - 0.25;
+    parts.push(box(dw, 0.8, 0.45, dx, fy - 0.5, glassLo - 0.35, P.dash));
+    parts.push(box(dw - 0.2, 0.45, 0.03, dx, fy - 0.62, glassLo + 0.1, P.panel));
+    // displeje a kontrolky
+    parts.push(box(0.36, 0.03, 0.18, dx - 0.3, fy - 0.85, glassLo + 0.1, 0x7fd0ff, 1));
+    parts.push(box(0.22, 0.03, 0.12, dx + 0.32, fy - 0.85, glassLo + 0.1, 0x9bffb0, 1));
+    const cabY = fy - 1.25;
+    if (tram) {
+      // pult s jízdní pákou vlevo od řidiče
+      parts.push(box(0.35, 0.5, 0.75, -0.55, cabY + 0.35, floor, P.dash));
+      const lever = new THREE.CylinderGeometry(0.025, 0.025, 0.25, 6);
+      lever.rotateX(Math.PI / 2);
+      lever.translate(-0.55, cabY + 0.4, floor + 0.88);
+      paint(lever, 0x111111);
+      parts.push({ g: lever, m: 0 });
+    } else {
+      // volant
+      const wheel = new THREE.TorusGeometry(0.22, 0.025, 6, 20);
+      wheel.rotateX(-0.45);
+      wheel.translate(-0.55, fy - 1.0, glassLo + 0.02);
+      paint(wheel, 0x111111);
+      parts.push({ g: wheel, m: 0 });
+      const col = new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6);
+      col.rotateX(0.65);
+      col.translate(-0.55, fy - 0.85, glassLo - 0.2);
+      paint(col, 0x111111);
+      parts.push({ g: col, m: 0 });
+    }
+    // sedadlo řidiče a přepážka kabiny s okénkem
+    parts.push(box(0.5, 0.5, 0.12, tram ? 0 : -0.55, cabY, floor + 0.45, P.seatCab));
+    parts.push(box(0.5, 0.1, 0.65, tram ? 0 : -0.55, cabY - 0.25, floor + 0.55, P.seatCab));
+    const py = fy - 2.15;
+    if (tram) {
+      parts.push(box(W - 0.1, 0.05, glassLo - floor, 0, py, floor, P.wall));
+      parts.push(box(W - 0.1, 0.05, ceil - glassHi + 0.2, 0, py, glassHi - 0.2, P.wall));
+      parts.push(box(0.6, 0.05, glassHi - glassLo, W / 2 - 0.35, py, glassLo, P.wall));
+    } else {
+      parts.push(box(1.0, 0.05, glassLo - floor + 0.2, -W / 2 + 0.55, py, floor, P.wall));
+    }
+  }
+  // dveře vpravo: tmavé rámy
+  for (const [sec, y] of s.doors)
+    if (sec === i) {
+      const dw = tram ? 1.3 : 1.2;
+      parts.push(box(t + 0.03, dw, glassLo - floor, W / 2 - 0.06, y, floor, 0x5a636b));
+      parts.push(box(t + 0.03, 0.06, glassHi - floor, W / 2 - 0.06, y, floor, P.pillar));
+    }
+  parts.sort((a, b) => a.m - b.m);
+  const geos = parts.map((p) => (p.g.index ? p.g.toNonIndexed() : p.g));
+  for (const g of geos) g.deleteAttribute("uv");
+  const merged = mergeGeometries(geos, false)!;
+  let nLit = 0;
+  parts.forEach((p, k) => p.m === 1 && (nLit += geos[k].getAttribute("position").count));
+  const total = merged.getAttribute("position").count;
+  merged.addGroup(0, total - nLit, 0);
+  merged.addGroup(total - nLit, nLit, 1);
+  for (const g of geos) g.dispose();
+  return merged;
 }
 
 /** jeden článek vozu: osa y dopředu, x doprava, z nahoru, střed článku v počátku */
@@ -461,6 +552,23 @@ interface VehObj {
   /** o kolik metrů je vůz odsunutý dozadu, aby nenajel do vozu před sebou (fronta na zastávce) */
   back: number;
   frame?: MotionFrame;
+  /** posun do vlastního pruhu / na pravou kolej (m doprava, po článcích, plynule) */
+  shift: number[];
+}
+
+export type RideView = "third" | "driver" | "inside";
+export interface RidePose {
+  front: [lon: number, lat: number];
+  rear: [lon: number, lat: number];
+  /** směr čela (° od severu) */
+  bearing: number;
+  /** výška terénu pod vozem (m) */
+  z: number;
+  kind: Kind;
+  height: number;
+  floor: number;
+  /** řidič sedí vlevo (autobus, trolejbus) */
+  driverX: number;
 }
 
 export interface Vehicles3D {
@@ -471,6 +579,14 @@ export interface Vehicles3D {
   backOf(id: number): number;
   /** 3D se nepodařilo spustit (zůstávají ikony) */
   failed(): boolean;
+  /** živé město (auta, chodci, ulice…) – vrstva se vkládá pod popisky */
+  city: City | null;
+  /** poloha vozu ve 3D (čelo, záď, směr, výška terénu) – pro kameru „řidič“ / „uvnitř“ */
+  poseOf(id: number): RidePose | null;
+  /** pohled při jízdě s vozem: zvenku (3. osoba), z místa řidiče, zevnitř mezi cestujícími */
+  setView(v: RideView): void;
+  /** posune simulaci na „teď“ (před nastavením kamery z vozu – kamera i vůz pak sedí v témže snímku) */
+  sync(): void;
   dispose(): void;
 }
 
@@ -511,6 +627,32 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
   marker.visible = false;
   scene.add(marker);
 
+  // ---- interiér sledovaného vozu (pohled „uvnitř“): podlaha, sedadla, řidič a cestující
+  let view: RideView = "third";
+  const seatGeo = (() => {
+    const a = new THREE.BoxGeometry(0.44, 0.44, 0.1);
+    a.translate(0, 0, 0.45);
+    const b = new THREE.BoxGeometry(0.44, 0.08, 0.55);
+    b.translate(0, -0.2, 0.75);
+    const g = mergeGeometries([a.toNonIndexed(), b.toNonIndexed()])!;
+    a.dispose();
+    b.dispose();
+    return g;
+  })();
+  const floorGeo = new THREE.BoxGeometry(1, 1, 0.06);
+  const MAXI = 160;
+  const inMesh = (g: THREE.BufferGeometry, color: number, n: number) => {
+    const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color }), n);
+    m.frustumCulled = false;
+    m.count = 0;
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(m);
+    return m;
+  };
+  const seats = inMesh(seatGeo, 0x2f4f7a, MAXI);
+  const floors = inMesh(floorGeo, 0x4a4f55, 8);
+  const handrails = inMesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5), 0xe8c23a, MAXI);
+
   // cestující: tělo (barva oblečení) + hlava a nohy (vlastní barvy) jako instanced mesh
   const torsoGeo = new THREE.CylinderGeometry(0.24, 0.2, 0.7, 8);
   torsoGeo.rotateX(Math.PI / 2);
@@ -528,6 +670,107 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(m);
   }
+  const pax = { torso: inMesh(torsoGeo, 0xffffff, MAXI), head: inMesh(headGeo, 0xffffff, MAXI), legs: inMesh(legsGeo, 0x2b3340, MAXI) };
+  const hsh = (a: number, b: number) => {
+    const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const im = new THREE.Matrix4(), im2 = new THREE.Matrix4(), ic = new THREE.Color();
+
+  /** Sedadla, tyče, řidič a cestující uvnitř sledovaného vozu (počet podle denní doby). */
+  // vlastní interiér sledovaného vozu; jeho karoserie se po dobu pohledu zevnitř skryje
+  const shellMats = [new THREE.MeshLambertMaterial({ vertexColors: true }), new THREE.MeshBasicMaterial({ vertexColors: true })];
+  const shellCache = new Map<string, THREE.BufferGeometry>();
+  const shell: THREE.Mesh[] = [];
+  let shellOf: VehObj | null = null;
+  function drawShell(o: VehObj | undefined) {
+    const want = o && view !== "third" && o.placed.length ? o : null;
+    if (shellOf && shellOf !== want) for (const sec of shellOf.sections) sec.visible = true;
+    shellOf = want;
+    shell.forEach((m) => (m.visible = false));
+    if (!want) return;
+    want.spec.sections.forEach((_, i) => {
+      const key = `${want.spec.type}:${i}`;
+      let g = shellCache.get(key);
+      if (!g) shellCache.set(key, (g = interiorGeometry(want.spec, i)));
+      let m = shell[i];
+      if (!m) {
+        m = shell[i] = new THREE.Mesh(g, shellMats);
+        m.matrixAutoUpdate = false;
+        m.frustumCulled = false;
+        scene.add(m);
+      }
+      m.geometry = g;
+      m.visible = true;
+      const sec = want.sections[i];
+      sec.visible = false;
+      m.matrix.copy(sec.matrix);
+    });
+    // večer a v noci svítí stropní světla, ve dne jen slabě
+    const lit = 1 - Math.max(0, Math.min(1, (sunPosition(new Date(), ANCHOR.lat, ANCHOR.lon).alt + 4) / 14));
+    (shellMats[1] as THREE.MeshBasicMaterial).color.setScalar(0.75 + 0.25 * lit);
+    (shellMats[0] as THREE.MeshLambertMaterial).emissive.setScalar(0.25 * lit);
+  }
+
+  function drawInterior(o: VehObj | undefined, id: number) {
+    let ns = 0, nf = 0, nr = 0, np = 0, nl = 0;
+    o?.sections.forEach((sec) => sec.updateMatrix());
+    drawShell(o);
+    if (o && view !== "third" && o.placed.length) {
+      const sp = o.spec, W = sp.width;
+      const { floor } = profileOf(sp);
+      const h = new Date().getHours();
+      const occ = (h >= 6 && h < 9) || (h >= 14 && h < 18) ? 0.85 : h >= 9 && h < 20 ? 0.5 : h >= 5 && h < 23 ? 0.3 : 0.12;
+      const standing = occ > 0.8 ? 7 : occ > 0.45 ? 2 : 0;
+      const put = (mesh: THREE.InstancedMesh, i: number, sec: THREE.Mesh, x: number, y: number, z: number, rot = 0, sx = 1, sy = 1, sz = 1) => {
+        im.makeRotationZ(rot).premultiply(im2.makeTranslation(x, y, z));
+        im.multiply(im2.makeScale(sx, sy, sz));
+        mesh.setMatrixAt(i, im.premultiply(sec.matrix));
+      };
+      const person = (sec: THREE.Mesh, x: number, y: number, z: number, rot: number, seated: boolean, k: number) => {
+        if (np >= MAXI) return;
+        put(pax.torso, np, sec, x, y, z - (seated ? 0.42 : 0), rot);
+        put(pax.head, np, sec, x, y, z - (seated ? 0.42 : 0), rot);
+        pax.torso.setColorAt(np, ic.set(SHIRTS[Math.floor(hsh(id, k) * SHIRTS.length)]));
+        pax.head.setColorAt(np, ic.set(SKINS[Math.floor(hsh(k, id) * SKINS.length)]));
+        np++;
+        if (!seated && nl < MAXI) put(pax.legs, nl++, sec, x, y, z, rot);
+      };
+      o.sections.forEach((sec, i) => {
+        sec.updateMatrix();
+        const L = sp.sections[i];
+        const cab = i === 0 ? 2.3 : 0;
+        for (let y = -L / 2 + 0.7; y < L / 2 - 0.6 - cab; y += 0.85) {
+          for (const side of [-1, 1]) {
+            // u dveří (vpravo) sedadla nejsou
+            if (side === 1 && sp.doors.some(([s, dy]) => s === i && Math.abs(dy - y) < 0.95)) continue;
+            const x = side * (W / 2 - 0.42);
+            if (ns < MAXI) put(seats, ns++, sec, x, y, floor);
+            const k = i * 100 + Math.round(y * 10) * 2 + (side > 0 ? 1 : 0);
+            if (hsh(id, k) < occ) person(sec, x, y, floor, 0, true, k);
+          }
+          if (nr < MAXI && Math.round(y / 0.85) % 3 === 0) put(handrails, nr++, sec, side0(y), y, floor, 0, 1, 1, sp.height - floor - 0.3);
+        }
+        for (let k = 0; k < standing / sp.sections.length + (i === 0 ? 1 : 0) - (i === 0 ? 1 : 0); k++) {
+          const y = -L / 2 + 1 + hsh(id + i, k) * (L - 2 - cab);
+          person(sec, (hsh(k, id + i) - 0.5) * 0.7, y, floor, (hsh(id, k + i) - 0.5) * 3, false, 900 + i * 40 + k);
+        }
+        // řidič v kabině (v pohledu řidiče ho nekreslit – kamera je jeho hlava)
+        if (i === 0 && view === "inside") person(sec, sp.kind === "tram" ? 0 : -0.55, L / 2 - 1.25, floor, 0, true, 777);
+      });
+    }
+    seats.count = ns;
+    floors.count = nf;
+    handrails.count = nr;
+    pax.torso.count = np;
+    pax.head.count = np;
+    pax.legs.count = nl;
+    for (const m of [seats, floors, handrails, pax.torso, pax.head, pax.legs]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  }
+  const side0 = (y: number) => (Math.round(y) % 2 ? 0.35 : -0.35);
 
   const vehicles = new Map<number, VehObj>();
   /** počátek vykreslení u středu mapy (přesnost float32 v GPU – jinak se modely chvějí) */
@@ -535,6 +778,12 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
   const visits = new Map<string, StopVisit>();
   let renderer: THREE.WebGLRenderer | null = null;
   let failed = false;
+  let city: City | null = null;
+  try {
+    city = createCity(map);
+  } catch (e) {
+    console.warn("[město 3D]", e);
+  }
   let lastT = performance.now();
   let frames: MotionFrame[] = [];
   let hl = -1;
@@ -558,6 +807,32 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     const lit = 1 - day;
     glassMat.emissive.set(lit > 0.05 ? 0xffd78a : 0x000000);
     glassMat.emissiveIntensity = 0.6 * lit;
+    city?.setLight(hemi.intensity, sun.intensity, sun.position, lit);
+    // obloha s oparem u obzoru: den modrá, při západu teplý obzor, v noci tmavě modrá
+    try {
+      const golden = Math.max(0, 1 - Math.abs(alt - 2) / 8);
+      const mix = (n: number, d: number, g: number) => {
+        const c = new THREE.Color(n).lerp(new THREE.Color(d), day);
+        return "#" + c.lerp(new THREE.Color(g), golden * 0.6).getHexString();
+      };
+      map.setSky({
+        "sky-color": mix(0x0b1630, 0x5d97d1, 0x4b6aa3),
+        "horizon-color": mix(0x2a3a5e, 0xdbe7f0, 0xf3b27c),
+        "fog-color": mix(0x1b2338, 0xd9e2ea, 0xe9c3a0),
+        "sky-horizon-blend": 0.6,
+        "horizon-fog-blend": 0.6,
+        "fog-ground-blend": 0.75,
+        "atmosphere-blend": 0,
+      });
+    } catch {
+      /* mapa bez podpory oblohy */
+    }
+    // stínování budov podle skutečného slunce
+    try {
+      map.setLight({ anchor: "map", position: [1.4, (az * 180) / Math.PI, Math.max(12, Math.min(80, 90 - alt))], intensity: 0.28 + 0.22 * day, color: day > 0.3 ? "#ffffff" : "#b9c6ff" });
+    } catch {
+      /* starší styl */
+    }
   };
   const applyVariant = (v: MapVariant) => {
     variantNow = v;
@@ -592,7 +867,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     rear.position.set(0, -spec.sections[L] / 2 + rearIn - 0.04, zs);
     sections[L].add(rear);
     scene.add(group);
-    return { spec, group, sections, signs: [front, side, rear], lastS: f.s, lastTrack: f.track, speed: 5, doorsOpen: false, placed: [], seenAt: 0, back: 0 };
+    return { spec, group, sections, signs: [front, side, rear], lastS: f.s, lastTrack: f.track, speed: 5, doorsOpen: false, placed: [], seenAt: 0, back: 0, shift: [] };
   }
 
   function doorPoints(o: VehObj): [number, number][] {
@@ -645,6 +920,21 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       batch.push(o);
     }
     resolveQueue(batch);
+    const obst: Obstacle[] = [];
+    for (const o of batch) {
+      // do vlastního pruhu / na pravou kolej (v datech jezdí oba směry často po jedné čáře)
+      if (city)
+        o.placed.forEach((p, i) => {
+          const want = city!.shift(o.spec.kind === "tram", p.x, p.y, p.rot);
+          const cur = o.shift[i] ?? want;
+          const nxt = cur + Math.max(-dt * 1.5, Math.min(dt * 1.5, want - cur));
+          o.shift[i] = nxt;
+          p.x += Math.sin(p.rot) * nxt;
+          p.y -= Math.cos(p.rot) * nxt;
+        });
+      o.placed.forEach((p, i) => obst.push({ x: p.x, y: p.y, c: Math.cos(p.rot), s: Math.sin(p.rot), hl: o.spec.sections[i] / 2 + 0.3, hw: o.spec.width / 2, kind: 1 }));
+    }
+    city?.update(dt, { ox, oy }, obst);
     for (const o of batch) {
       const f = o.frame!;
       o.placed.forEach((p, i) => {
@@ -665,12 +955,13 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       }
     // zvýrazněný vůz
     const h = vehicles.get(hl);
-    marker.visible = !!h && h.placed.length > 0;
+    marker.visible = !!h && h.placed.length > 0 && view === "third";
     if (h && h.placed.length) {
       const p = h.placed[0];
       marker.position.set(p.x - ox, p.y - oy, elev(p.x, p.y) + h.spec.height + 4.2 + Math.sin(now / 300) * 0.5);
     }
     stepPeople(dt, now, live);
+    drawInterior(vehicles.get(hl), hl);
   }
 
   function stopLogic(f: MotionFrame, o: VehObj, now: number, dt: number) {
@@ -696,7 +987,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
         const [px, py] = along(t, d);
         const [qx, qy] = along(t, d + 1);
         const ux = qx - px, uy = qy - py, l = Math.hypot(ux, uy) || 1;
-        const off = o.spec.width / 2 + rand(1.6, 3.4);
+        const off = o.spec.width / 2 + rand(1.6, 3.4) + (o.shift[0] ?? 0);
         const x = px + (uy / l) * off, y = py - (ux / l) * off;
         // čelem ke koleji/silnici
         people.push({ x, y, heading: Math.atan2(ux / l, -uy / l) + rand(-0.7, 0.7), path: [], speed: rand(1.1, 1.5), state: "wait", delay: rand(0, 1.8), shirt: pick(SHIRTS), skin: pick(SKINS), phase: Math.random() * 6, alpha: 0, fading: false });
@@ -817,6 +1108,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       try {
         renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl as WebGL2RenderingContext, antialias: true });
         renderer.autoClear = false;
+        city?.setRenderer(renderer);
       } catch {
         // starý prohlížeč bez WebGL2 – zůstanou ikony
         failed = true;
@@ -829,6 +1121,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       lastT = now;
       if (Date.now() - lightAt > 60_000) applyLight();
       simulate(dt, Date.now());
+      simAt = performance.now();
       const m = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix as unknown as number[]);
       const local = new THREE.Matrix4().makeTranslation(OX + ox * U, OY - oy * U, 0).scale(new THREE.Vector3(U, -U, U));
       camera.projectionMatrix = m.multiply(local);
@@ -837,16 +1130,50 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     },
   };
 
-  return {
+  // čas posledního kroku simulace – kamera „z vozu“ předbíhá o kus, který vůz ujede do dalšího snímku
+  let simAt = performance.now();
+  const api: Vehicles3D = {
     layer,
     setFrames(f, highlightId) {
       frames = f;
       hl = highlightId;
     },
     setVariant: applyVariant,
+    poseOf(id) {
+      const o = vehicles.get(id);
+      if (!o || !o.placed.length) return null;
+      const p0 = o.placed[0], pn = o.placed[o.placed.length - 1];
+      const L0 = o.spec.sections[0], Ln = o.spec.sections[o.spec.sections.length - 1];
+      const lead = o.speed * Math.min(1.5, (performance.now() - simAt) / 1000);
+      const fx = p0.x + (Math.cos(p0.rot) * (L0 / 2 + lead)), fy = p0.y + Math.sin(p0.rot) * (L0 / 2 + lead);
+      const rx = pn.x - Math.cos(pn.rot) * (Ln / 2 - lead), ry = pn.y - Math.sin(pn.rot) * (Ln / 2 - lead);
+      return {
+        front: fromLocal(fx, fy),
+        rear: fromLocal(rx, ry),
+        bearing: (90 - (p0.rot * 180) / Math.PI + 360) % 360,
+        z: elev(p0.x, p0.y),
+        kind: o.spec.kind,
+        height: o.spec.height,
+        floor: profileOf(o.spec).floor,
+        driverX: o.spec.kind === "tram" ? 0 : -0.55,
+      };
+    },
+    setView(v) {
+      view = v;
+    },
+    sync() {
+      if (!renderer || map.getZoom() < MIN_ZOOM_3D) return;
+      const now = performance.now();
+      const dt = Math.min(0.25, (now - lastT) / 1000);
+      lastT = now;
+      simulate(dt, Date.now());
+      simAt = now;
+    },
     backOf: (id) => vehicles.get(id)?.back ?? 0,
     failed: () => failed,
+    city,
     dispose() {
+      city?.dispose();
       for (const g of geoCache.values()) g.dispose();
       for (const m of signMats.values()) {
         m.map?.dispose();
@@ -857,6 +1184,9 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       [bodyMat, glassMat, doorClosed, doorOpen, lampMat].forEach((m) => m.dispose());
     },
   };
+  if (window.location.search.includes("mapdebug"))
+    Object.assign(window, { __v3d: { api, vehicles, scene, cam: camera, rinfo: () => renderer && JSON.stringify(renderer.info.render), info: (id: number) => { const o = vehicles.get(id); return o && { placed: o.placed, spec: o.spec, pos: o.sections.map((m) => m.position.toArray()), ox, oy }; } } });
+  return api;
 }
 
 // ---- náhled jednoho vozu (karta vozu) --------------------------------------------------------
