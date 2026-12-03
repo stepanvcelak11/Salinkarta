@@ -92,6 +92,8 @@ export interface LiveHandle {
   follow(id: number | null, onEnd?: () => void): void;
   /** pohled při jízdě: zvenku (3. osoba), z místa řidiče, zevnitř mezi cestujícími (jen ve 3D) */
   setRideView(v: RideView): void;
+  /** přiblížení / oddálení pohledu zvenku při jízdě (+1 / −1) */
+  rideZoom(delta: number): void;
 }
 
 /**
@@ -156,6 +158,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   let limits: { pitch: number; zoom: number; fov: number; pad: ReturnType<MlMap["getPadding"]> } | null = null;
   // rozhlížení při jízdě: tažení prstem otáčí pohledem kolem vozu (vztažný bod zůstává ve voze)
   let yawOff = 0;
+  let zoomTarget: number | null = null;
   let pitchOff = 0;
   /** z očí řidiče potřebuje mapa větší sklon a přiblížení než běžně */
   const applyLimits = (close: boolean) => {
@@ -225,6 +228,10 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
       }
     }
   };
+  const onZoomStart = (e: { originalEvent?: unknown }) => {
+    if (e.originalEvent) zoomTarget = null;
+  };
+  map.on("zoomstart", onZoomStart);
   const el = map.getCanvasContainer();
   const pointers = new Map<number, { x: number; y: number }>();
   const onDown = (e: PointerEvent) => {
@@ -238,8 +245,8 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     p.x = e.clientX;
     p.y = e.clientY;
     if (pointers.size !== 1) return; // dva prsty = přiblížení, ne rozhlížení
-    // jako by člověk „chytil“ svět: tah doprava = pohled doleva
-    yawOff = (yawOff - dx * 0.3 + 540) % 360 - 180;
+    // pohled jde za prstem (jako ve hrách): tah doprava = pohled doprava, nahoru = nahoru
+    yawOff = (yawOff + dx * 0.3 + 540) % 360 - 180;
     pitchOff = Math.max(-45, Math.min(25, pitchOff - dy * 0.2));
   };
   const onUp = (e: PointerEvent) => pointers.delete(e.pointerId);
@@ -325,7 +332,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
         if (!pose) map.jumpTo({
           center: k < 1 ? [c.lng + (lon - c.lng) * k, c.lat + (lat - c.lat) * k] : [lon, lat],
           bearing: view,
-          zoom: k < 1 ? z + (18.3 - z) * k * 0.25 : z,
+          zoom: k < 1 ? z + (18.3 - z) * k * 0.25 : zoomTarget !== null ? z + (zoomTarget - z) * Math.min(1, dt * 5) : z,
           pitch: k < 1 ? p + (wantP - p) * k * 0.25 : p + (wantP - p) * Math.min(1, dt * 6),
         });
       }
@@ -383,6 +390,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     disposed = true;
     clearTimeout(prefetch);
     clearInterval(jamTimer);
+    map.off("zoomstart", onZoomStart);
     el.removeEventListener("pointerdown", onDown);
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
@@ -435,7 +443,12 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     camBearing = map.getBearing();
     yawOff = 0;
     pitchOff = 0;
+    zoomTarget = null;
     handle.setRideView(rideView);
+  };
+  handle.rideZoom = (d) => {
+    if (followId === null || rideView !== "third") return;
+    zoomTarget = Math.max(15.5, Math.min(map.getMaxZoom(), (zoomTarget ?? map.getZoom()) + d));
   };
   handle.setRideView = (v) => {
     rideView = v;

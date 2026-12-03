@@ -289,6 +289,7 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
                 setRideView(v);
                 liveRef.current?.setRideView(v);
               }}
+              onZoom={(d) => liveRef.current?.rideZoom(d)}
             />
             <button type="button" className="btn-soft min-h-8 px-2.5 text-xs" onClick={() => liveRef.current?.follow(null)}>
               <X className="h-3.5 w-3.5" /> Vystoupit

@@ -179,12 +179,13 @@ export function RouteMap({ connection, user, target, vehicleId, className = "h-6
         )}
         {riding && (
           <RideViewSwitch
-            className="bg-card shadow-card"
+            className="rounded-full bg-card p-0.5 shadow-card"
             value={view}
             onChange={(v) => {
               setView(v);
               ctxRef.current?.rideView(v);
             }}
+            onZoom={(d) => ctxRef.current?.rideZoom(d)}
           />
         )}
       </div>
