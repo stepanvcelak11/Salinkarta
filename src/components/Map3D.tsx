@@ -15,7 +15,7 @@ import { VehicleCard } from "./VehicleCard";
 import { getVehicle } from "@/lib/liveStore";
 import { buildStops3d, orientFromLines, platformKey, type Orientation } from "@/lib/map/stops3d";
 import { buildStyle, FONT, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
-import { roofLayer, wallsPaint } from "@/lib/map/buildings3d";
+import { roofLayer, scene3d, wallsPaint } from "@/lib/map/buildings3d";
 import type { LatLon, Stop } from "@/lib/types";
 
 /** Terén: výškové dlaždice Mapzen/AWS (celý svět, zdarma) – stejné jako 3D pohled AR Geodetu. */
@@ -89,6 +89,8 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
 
     const addOverlays = (m: MlMap) => {
       if (m.getSource("z3d")) return;
+      // domy, střechy a podklad podle skutečné denní doby (ne podle motivu aplikace)
+      scene3d(m, true, variant);
       addLinesLayer(m, variant, { opacity: 0.9 });
       addStopsLayer(m, stops, variant, { maxzoom: 15.5, labelMinzoom: 14 });
       if (user) addUserDot(m, user);

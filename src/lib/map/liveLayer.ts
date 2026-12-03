@@ -8,7 +8,7 @@ import { MotionModel, pointAt, type JamRange, type MotionFrame, type Profiles } 
 import { MODE_COLOR, NIGHT_COLOR } from "./runtime";
 import { FONT_B, type MapVariant } from "./style";
 import type { RideView, Vehicles3D } from "./vehicles3d";
-import { realGround } from "./buildings3d";
+import { sceneVariant } from "./sun";
 
 export type { RideView };
 
@@ -341,12 +341,11 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   }) as LiveHandle;
   handle.set3d = (on, variant) => {
     want3d = on;
-    realGround(map, on, variant);
     if (on && window.location.search.includes("mapdebug")) Object.assign(window, { __live: handle });
     if (on && !three) {
       loading ??= import("./vehicles3d").then(({ createVehicles3D }) => {
         if (disposed || !map.getLayer("vozy")) return;
-        three = createVehicles3D(map, variant);
+        three = createVehicles3D(map, sceneVariant());
         if (rideView !== "third" && followId !== null) handle.setRideView(rideView);
         map.addLayer(three.layer, "vozy-hl");
         // živé město pod popisky mapy (názvy ulic zůstanou čitelné nad silnicemi)
@@ -360,7 +359,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
       });
       return;
     }
-    three?.setVariant(variant);
+    three?.setVariant(sceneVariant());
     show3d(on && !!three && !three.failed());
   };
   // ladění: ?mapdebug zpřístupní sledování a polohy vozů v konzoli

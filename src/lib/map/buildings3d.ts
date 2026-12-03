@@ -6,6 +6,7 @@
  */
 import type { ExpressionSpecification, LayerSpecification } from "maplibre-gl";
 import type { MapVariant } from "./style";
+import { sceneVariant } from "./sun";
 
 const H: ExpressionSpecification = ["coalesce", ["get", "height"], 8];
 const BASE: ExpressionSpecification = ["coalesce", ["get", "min_height"], 0];
@@ -39,6 +40,11 @@ export function buildingColor(variant: MapVariant): ExpressionSpecification {
   return ["case", [">", H, 30], matchPick(F.tall), matchPick(F.old)];
 }
 
+export function roofColor(variant: MapVariant): ExpressionSpecification {
+  const F = FACADES[variant];
+  return ["case", [">", H, 24], F.roofFlat, matchPick(F.roofOld)];
+}
+
 /** střechy: tenká vrstva nad budovou (u nízkých domů pálené tašky, u vysokých šedé ploché) */
 export function roofLayer(variant: MapVariant, visible = true): LayerSpecification {
   const F = FACADES[variant];
@@ -51,7 +57,7 @@ export function roofLayer(variant: MapVariant, visible = true): LayerSpecificati
     filter: ["!=", ["get", "kind"], "building_part"],
     layout: { visibility: visible ? "visible" : "none" },
     paint: {
-      "fill-extrusion-color": ["case", [">", H, 24], F.roofFlat, matchPick(F.roofOld)],
+      "fill-extrusion-color": roofColor(variant),
       "fill-extrusion-opacity": 0.95,
       "fill-extrusion-base": H,
       "fill-extrusion-height": ["+", H, ["case", [">", H, 24], 0.5, 1.1]],
@@ -66,14 +72,15 @@ export function wallsPaint(variant: MapVariant): Record<string, unknown> {
     "fill-extrusion-opacity": 0.96,
     "fill-extrusion-height": H,
     "fill-extrusion-base": BASE,
-    "fill-extrusion-vertical-gradient": true,
+    // bez tmavnutí k zemi – fasády mají jednotný odstín jako ve skutečnosti
+    "fill-extrusion-vertical-gradient": false,
   };
 }
 
 /** barvy podkladu ve 3D: místo „mapové“ bílé a světle šedé skutečná dlažba, asfalt a tráva */
 const GROUND: Record<MapVariant, Record<string, string>> = {
-  den: { pozadi: "#c8c4ba", zem: "#c8c4ba", "uziti-zastavba": "#bfbab0", "uziti-prumysl": "#b5b2ac", "uziti-peron": "#b1aca2", silnice: "#86888c", "silnice-hrana": "#6f7175", chodniky: "#a29e95", cesty: "#a89a7c" },
-  noc: { pozadi: "#24272a", zem: "#24272a", "uziti-zastavba": "#222528", "uziti-prumysl": "#212325", "uziti-peron": "#2a2c2e", silnice: "#2e3134", "silnice-hrana": "#1b1d1f", chodniky: "#34373a", cesty: "#3a3529" },
+  den: { voda: "#8fb2c6", pozadi: "#c8c4ba", zem: "#c8c4ba", "uziti-zastavba": "#bfbab0", "uziti-prumysl": "#b5b2ac", "uziti-peron": "#b1aca2", silnice: "#86888c", "silnice-hrana": "#6f7175", chodniky: "#a29e95", cesty: "#a89a7c" },
+  noc: { voda: "#1b3141", pozadi: "#24272a", zem: "#24272a", "uziti-zastavba": "#222528", "uziti-prumysl": "#212325", "uziti-peron": "#2a2c2e", silnice: "#2e3134", "silnice-hrana": "#1b1d1f", chodniky: "#34373a", cesty: "#3a3529" },
 };
 const PROP: Record<string, string> = { pozadi: "background-color", silnice: "line-color", "silnice-hrana": "line-color", chodniky: "line-color", cesty: "line-color" };
 const saved = new WeakMap<object, Record<string, unknown>>();
@@ -102,4 +109,39 @@ export function realGround(map: import("maplibre-gl").Map, on: boolean, variant:
       delete orig[id];
     }
   }
+}
+
+const timers = new WeakMap<object, number>();
+
+/**
+ * Barvy 3D scény (fasády, střechy, podklad) podle skutečné denní doby – ne podle světlého či
+ * tmavého motivu aplikace, aby domy seděly k ulicím, stromům a světlu slunce. Ve 2D (on = false)
+ * vrátí původní barvy motivu; 2D mapa se tím nemění. Za soumraku se scéna sama přepne.
+ */
+export function scene3d(map: import("maplibre-gl").Map, on: boolean, uiVariant: MapVariant) {
+  const apply = () => {
+    const v = on ? sceneVariant() : uiVariant;
+    if (map.getLayer("budovy-3d")) map.setPaintProperty("budovy-3d", "fill-extrusion-color", buildingColor(v));
+    if (map.getLayer("budovy-strechy")) map.setPaintProperty("budovy-strechy", "fill-extrusion-color", roofColor(v));
+    realGround(map, on, v);
+    return v;
+  };
+  window.clearInterval(timers.get(map));
+  timers.delete(map);
+  let last = apply();
+  if (!on) return;
+  map.once("remove", () => window.clearInterval(timers.get(map)));
+  timers.set(
+    map,
+    window.setInterval(() => {
+      try {
+        if (sceneVariant() === last) return;
+        // nová paleta podkladu: nejdřív vrátit původní barvy, pak nastavit nové
+        realGround(map, false, last);
+        last = apply();
+      } catch {
+        window.clearInterval(timers.get(map));
+      }
+    }, 60_000),
+  );
 }

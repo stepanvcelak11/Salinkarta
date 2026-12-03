@@ -2,7 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, LayerSpecification, Map as MlMap } from "maplibre-gl";
-import { roofLayer, wallsPaint } from "@/lib/map/buildings3d";
+import { roofLayer, scene3d, wallsPaint } from "@/lib/map/buildings3d";
 import { Box, RotateCw, Video, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { buildStyle, FONT_B, PALETTES, type MapVariant } from "@/lib/map/style";
@@ -306,6 +306,8 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
     setIs3d(on);
     map.setLayoutProperty("budovy-3d", "visibility", on ? "visible" : "none");
     if (map.getLayer("budovy-strechy")) map.setLayoutProperty("budovy-strechy", "visibility", on ? "visible" : "none");
+    // 3D má barvy podle skutečné denní doby; 2D zůstává v barvách motivu
+    scene3d(map, on, variantRef.current);
     // ve 3D bez čísel popisných – jen by zahlcovala pohled
     if (map.getLayer("cisla-popisna")) map.setLayoutProperty("cisla-popisna", "visibility", on ? "none" : "visible");
     // 3D modely vozů a cestující na zastávkách

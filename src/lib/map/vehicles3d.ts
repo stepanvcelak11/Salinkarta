@@ -16,6 +16,7 @@ import type { CustomLayerInterface, Map as MlMap } from "maplibre-gl";
 import { pointAt, type MotionFrame, type PreparedTrack } from "./liveMotion";
 import type { MapVariant } from "./style";
 import { ANCHOR, OX, OY, U, fromLocal, toLocal } from "./local";
+import { sunPosition } from "./sun";
 import { createCity, type City, type Obstacle } from "./city3d";
 
 /** od jakého přiblížení se kreslí 3D vozy (níž zůstávají ikony) */
@@ -408,24 +409,6 @@ function crowd(): number {
   return Math.max(0, Math.round(rand(0, 8) * peak + rand(0, 1.5)));
 }
 
-/** výška a azimut slunce (rad, azimut od severu po směru hodin) – přibližný výpočet NOAA */
-function sunPosition(d: Date, lat: number, lon: number): { alt: number; az: number } {
-  const rad = Math.PI / 180;
-  const day = d.getTime() / 86_400_000 - 10_957.5; // dny od J2000
-  const g = (357.529 + 0.98560028 * day) * rad;
-  const q = 280.459 + 0.98564736 * day;
-  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
-  const e = (23.439 - 0.00000036 * day) * rad;
-  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
-  const dec = Math.asin(Math.sin(e) * Math.sin(L));
-  const gmst = (18.697374558 + 24.06570982441908 * day) % 24;
-  const ha = ((gmst * 15 + lon) * rad - ra);
-  const phi = lat * rad;
-  const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(ha));
-  const az = Math.atan2(-Math.sin(ha), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(ha));
-  return { alt: alt / rad, az: (az + 2 * Math.PI) % (2 * Math.PI) };
-}
-
 // ---- poloha článků na trase ---------------------------------------------------------------
 interface Placed {
   x: number;
@@ -792,13 +775,12 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
    * Světlo podle skutečné polohy slunce nad Brnem (ne podle tmavého motivu telefonu):
    * ze správné strany, slabší za šera, v noci svítí interiér vozů.
    */
-  let variantNow: MapVariant = variant;
   let lightAt = 0;
   const applyLight = () => {
     lightAt = Date.now();
     const { alt, az } = sunPosition(new Date(), ANCHOR.lat, ANCHOR.lon);
     const day = Math.max(0, Math.min(1, (alt + 4) / 14)); // −4° tma … +10° plný den
-    const dark = variantNow === "noc" ? 0.85 : 1; // v tmavé mapě o něco méně svítivé
+    const dark = 1;
     hemi.intensity = (0.55 + 1.65 * day) * dark;
     sun.intensity = (0.15 + 1.75 * day) * dark;
     const h = Math.max(0.15, Math.sin((Math.max(alt, 5) * Math.PI) / 180));
@@ -829,13 +811,13 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     }
     // stínování budov podle skutečného slunce
     try {
-      map.setLight({ anchor: "map", position: [1.4, (az * 180) / Math.PI, Math.max(12, Math.min(80, 90 - alt))], intensity: 0.28 + 0.22 * day, color: day > 0.3 ? "#ffffff" : "#b9c6ff" });
+      map.setLight({ anchor: "map", position: [1.4, (az * 180) / Math.PI, Math.max(25, Math.min(60, 90 - alt))], intensity: 0.32 - 0.14 * day, color: day > 0.3 ? "#fffaf0" : "#b9c6ff" });
     } catch {
       /* starší styl */
     }
   };
   const applyVariant = (v: MapVariant) => {
-    variantNow = v;
+    void v; // 3D se řídí skutečným sluncem, ne motivem aplikace
     applyLight();
   };
   applyVariant(variant);
