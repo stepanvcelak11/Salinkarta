@@ -211,3 +211,18 @@ export function subscribeSource(fn: SourceListener): () => void {
   fn(source);
   return () => sourceListeners.delete(fn);
 }
+
+/** Běží teď živý stream (poslouchá ho mapa)? Pak jsou polohy v paměti aktuální. */
+export const streamActive = () => listeners.size > 0 && source === "live";
+export const currentVehicles = () => vehicles;
+
+/**
+ * Jednorázový snímek poloh ze serveru – na zpoždění u odjezdů stačí jednou za půl minuty,
+ * není třeba držet otevřený stream (~700 zpráv každých 10 s).
+ */
+export async function fetchSnapshot(): Promise<StreamVehicle[]> {
+  const r = await fetch("/api/vehicles");
+  if (!r.ok) return [];
+  const b = (await r.json()) as { v: [number, string, StreamVehicle["mode"], number, number, number, number, number | null, number | null, 0 | 1, number][] };
+  return b.v.map(([id, line, mode, lat, lon, bearing, delayMin, lastU, finalU, lf, updated]) => ({ id, line, mode, lat, lon, bearing, delayMin, lastU, finalU, lowFloor: lf === 1, inactive: false, updated }));
+}

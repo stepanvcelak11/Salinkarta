@@ -288,3 +288,15 @@ body {
   .month-fall, .month-burst, .month-ray, .month-twinkle, .month-shoot, .month-fog, .month-sun, .month-bulb { animation: none !important; }
   .month-fall { display: none; }
 }
+
+/* Úsporný režim: bez nekonečných animací a rozmazaného pozadí (GPU nemusí pořád kreslit) */
+html[data-eco] .animate-ping,
+html[data-eco] .animate-spin-slow,
+html[data-eco] .bgm,
+html[data-eco] .bgm * {
+  animation: none !important;
+}
+html[data-eco] * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

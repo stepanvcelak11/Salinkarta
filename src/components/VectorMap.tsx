@@ -1,5 +1,6 @@
 "use client";
 
+import { isEco } from "@/lib/power";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, LayerSpecification, Map as MlMap } from "maplibre-gl";
 import { roofLayer, scene3d, wallsPaint } from "@/lib/map/buildings3d";
@@ -161,7 +162,11 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           dragRotate: false,
           pitchWithRotate: false,
           touchPitch: false,
-          fadeDuration: 150,
+          // bez prolínání popisků: jinak každá aktualizace vozů (několikrát za s) spustí
+          // ~150 ms animace a mapa se překresluje prakticky pořád
+          fadeDuration: 0,
+          // telefony s 3× displejem: kreslit ve 2× (úspora ~55 % pixelů, ostrost téměř stejná)
+          pixelRatio: Math.min(window.devicePixelRatio || 1, isEco() ? 1.5 : 2),
         });
         mapRef.current = map;
         // ladění: ?mapdebug v adrese zpřístupní mapu v konzoli (window.__map)

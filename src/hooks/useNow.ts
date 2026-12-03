@@ -7,7 +7,8 @@ export function useNow(intervalMs = 15_000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const tick = () => setNow(Date.now());
-    const id = window.setInterval(tick, intervalMs);
+    // skrytá aplikace nepřekresluje (po návratu se čas hned doplní)
+    const id = window.setInterval(() => document.visibilityState === "visible" && tick(), intervalMs);
     const onVis = () => document.visibilityState === "visible" && tick();
     document.addEventListener("visibilitychange", onVis);
     return () => {

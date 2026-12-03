@@ -144,6 +144,8 @@ export const settingsSchema = z.object({
       contrast: z.enum(["normal", "high"]).default("normal"),
     })
     .default({}),
+  /** úsporný režim baterie: auto = sám při slabé baterii */
+  eco: z.enum(["auto", "on", "off"]).catch("auto").default("auto"),
   /** jak vypadá moje poloha na mapě */
   me: z
     .object({
@@ -214,6 +216,7 @@ export const DEFAULT_SETTINGS: Settings = {
   liveVehicles: true,
   reachMap: false,
   appearance: { theme: "system", accent: "red", textScale: 1, reduceMotion: false, contrast: "normal" },
+  eco: "auto",
   me: { style: "pulse", custom: {} },
   home: { blocks: [...DEFAULT_HOME], density: "comfy", night: "always" },
   smartOrder: true,

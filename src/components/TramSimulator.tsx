@@ -321,6 +321,8 @@ function Drive({ g, start, dest, veh, onExit }: { g: TrackGraph; start: string; 
         map = new lib.Map({
           container: ref.current,
           style: style3d(variant, true),
+          // simulátor kreslí každý snímek – ve 3× rozlišení by telefon zbytečně hřál
+          pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
           center: [c.lon, c.lat],
           zoom: 17.5,
           pitch: 60,

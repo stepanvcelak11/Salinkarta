@@ -1,7 +1,7 @@
 "use client";
 
 import { clearDelays, delayStats } from "@/lib/delays";
-import { ArrowDown, Sparkles, ArrowUp, BellRing, House, ChevronDown, Gauge, LayoutGrid, Map as MapIcon, MapPin, Minus, Navigation, Palette, Plus, RotateCcw, Check, Smartphone, Star, Ticket, Trash2, X } from "lucide-react";
+import { ArrowDown, BatteryMedium, Sparkles, ArrowUp, BellRing, House, ChevronDown, Gauge, LayoutGrid, Map as MapIcon, MapPin, Minus, Navigation, Palette, Plus, RotateCcw, Check, Smartphone, Star, Ticket, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApi } from "@/hooks/useApi";
 import { PRESET_TARGETS, SIMULATED_PLACES } from "@/lib/places";
@@ -50,7 +50,7 @@ function NumberField({ label, value, step, min, max, suffix, onChange }: { label
   );
 }
 
-type SectionId = "cile" | "lista" | "salinkarta" | "cestovani" | "zastavky" | "poloha" | "mapa" | "vzhled" | "domov" | "upozorneni" | "prenos";
+type SectionId = "cile" | "lista" | "salinkarta" | "cestovani" | "zastavky" | "poloha" | "mapa" | "vzhled" | "baterie" | "domov" | "upozorneni" | "prenos";
 
 function Switch({ checked, onChange, title, hint }: { checked: boolean; onChange: (v: boolean) => void; title: string; hint: string }) {
   return (
@@ -77,6 +77,7 @@ const SECTION_TINT: Record<SectionId, string> = {
   zastavky: "bg-teal-500/15 text-teal-500",
   poloha: "bg-blue-500/15 text-blue-500",
   vzhled: "bg-violet-500/15 text-violet-500",
+  baterie: "bg-green-500/15 text-green-600",
   mapa: "bg-lime-500/15 text-lime-600",
   prenos: "bg-slate-500/15 text-slate-500",
 };
@@ -602,6 +603,28 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           summary={`${draft.appearance.theme === "system" ? "Podle telefonu" : draft.appearance.theme === "dark" ? "Tmavý" : "Světlý"} · písmo ${Math.round(draft.appearance.textScale * 100)} %${draft.appearance.reduceMotion ? " · bez animací" : ""}`}
         >
           <AppearanceEditor value={draft.appearance} onChange={(appearance) => setDraft((d) => ({ ...d, appearance }))} />
+        </Section>
+
+        <Section
+          id="baterie"
+          open={openSec === "baterie"}
+          onToggle={toggle}
+          Icon={BatteryMedium}
+          title="Úspora baterie"
+          summary={draft.eco === "on" ? "úsporný režim zapnutý" : draft.eco === "off" ? "vypnuto" : "automaticky při slabé baterii"}
+        >
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-card-2 p-1" role="radiogroup" aria-label="Úsporný režim">
+            {([["auto", "Automaticky"], ["on", "Zapnuto"], ["off", "Vypnuto"]] as const).map(([v, l]) => (
+              <button key={v} type="button" role="radio" aria-checked={draft.eco === v} onClick={() => setDraft((d) => ({ ...d, eco: v }))} className={`rounded-lg py-2 text-xs font-bold ${draft.eco === v ? "bg-card text-ink shadow-sm" : "text-muted"}`}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <p className="px-1 text-xs text-muted">
+            Úsporný režim vypne nekonečné animace (poloha, tečky „živě“) a průhledné rozmazání, vozy v mapě se překreslují řidčeji, mapa se kreslí v nižším rozlišení a GPS běží v úsporném
+            režimu (přesná jen během hlídané cesty). <b className="text-ink">Automaticky</b> se zapne pod 20 % baterie, když telefon nenabíjíš (pokud to prohlížeč umí zjistit – Android/Chrome ano, iPhone ne).
+          </p>
+          <p className="px-1 text-xs text-muted">Vždy (i bez úsporného režimu): GPS je přesná jen 2 min po otevření a během cesty, skrytá aplikace nepoužívá GPS ani živý stream, mapa kreslí jen vozy ve výřezu.</p>
         </Section>
 
         <Section

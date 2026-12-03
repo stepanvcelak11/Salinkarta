@@ -1,5 +1,6 @@
 "use client";
 
+import { isEco } from "@/lib/power";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Map as MlMap, StyleSpecification, LayerSpecification } from "maplibre-gl";
 import { Box, Compass, LocateFixed, Mountain, Video, X } from "lucide-react";
@@ -160,6 +161,7 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
           pitch: 58,
           bearing: -20,
           maxPitch: 78,
+          pixelRatio: Math.min(window.devicePixelRatio || 1, isEco() ? 1.5 : 2),
           minZoom: 10,
           attributionControl: { compact: true },
           canvasContextAttributes: { antialias: true },

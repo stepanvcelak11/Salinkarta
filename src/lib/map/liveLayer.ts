@@ -1,5 +1,6 @@
 "use client";
 
+import { isEco } from "../power";
 import type { GeoJSONSource, LngLat, Map as MlMap } from "maplibre-gl";
 import { subscribeVehicles } from "../liveStore";
 import type { StreamVehicle } from "../liveVehicles";
@@ -147,8 +148,20 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   loadMotionData(model);
   void loadLineSnap();
   let raf = 0;
+  let sleepT = 0;
+  let stopped = false;
+  /** probuď smyčku hned (začátek sledování, zapnutí 3D) */
+  const kick = () => {
+    if (!sleepT || stopped) return;
+    window.clearTimeout(sleepT);
+    sleepT = 0;
+    raf = requestAnimationFrame(frame);
+  };
   let last = performance.now();
   let lastDraw = 0;
+  /** naposledy nakreslené polohy vozů (id → [lon, lat, směr]) */
+  const drawn = new Map<number, [number, number, number]>();
+  let lastFull = 0;
   let three: Vehicles3D | null = null;
   let want3d = false;
   // sledování vozu kamerou („Jedu s vozem“)
@@ -330,11 +343,26 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onUp);
   const frame = (ts: number) => {
-    raf = requestAnimationFrame(frame);
+    raf = 0;
+    if (stopped) return;
     const live3d = want3d && three && !three.failed();
-    const due = ts - lastDraw >= 80;
+    // jak často překreslit vozy: zblízka plynule, zdálky se vůz posune o zlomek pixelu –
+    // stačí řidčeji; v úsporném režimu ještě řidčeji (každé setData = práce pro mapu i GPU)
+    const z = map.getZoom();
+    const every = (followId !== null ? 80 : z >= 16 ? 90 : z >= 15 ? 120 : z >= 13.5 ? 220 : z >= 12 ? 400 : 800) * (isEco() && followId === null ? 2.5 : 1);
+    const due = ts - lastDraw >= every;
+    // další snímek: při sledování vozu / živém 3D každý snímek, jinak se smyčka uspí až do
+    // dalšího překreslení (prázdné requestAnimationFrame by drželo telefon v 60 snímcích/s)
+    if (live3d || followId !== null || simStep) raf = requestAnimationFrame(frame);
+    else {
+      const wait = Math.max(0, (due ? every : every - (ts - lastDraw)) - 10);
+      sleepT = window.setTimeout(() => {
+        sleepT = 0;
+        raf = requestAnimationFrame(frame);
+      }, wait);
+    }
     if (!live3d && !due && followId === null) return;
-    const dt = Math.min(1, (ts - last) / 1000);
+    const dt = Math.min(2, (ts - last) / 1000);
     last = ts;
     const frames: MotionFrame[] = model.step(dt);
     // vůz bez vlastní trasy přichyť na nakreslenou trasu jeho linky (jinak stojí vedle koleje)
@@ -446,7 +474,29 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
           x.lon = p.lon;
         }
       }
-    const features: GeoJSON.Feature[] = frames.map((x) => ({
+    // jen vozy ve výřezu (s okrajem) – ze ~700 vozů jich je na obrazovce obvykle pár desítek
+    const bb = map.getBounds();
+    const padLat = (bb.getNorth() - bb.getSouth()) * 0.25, padLon = (bb.getEast() - bb.getWest()) * 0.25;
+    const s0 = bb.getSouth() - padLat, n0 = bb.getNorth() + padLat, w0 = bb.getWest() - padLon, e0 = bb.getEast() + padLon;
+    const inView = map.getPitch() > 60 ? frames : frames.filter((x) => x.lat >= s0 && x.lat <= n0 && x.lon >= w0 && x.lon <= e0);
+    // nic se viditelně nepohnulo (vozy stojí, zdálky se posunou o zlomek pixelu) → mapu
+    // nepřekreslovat; překreslí se, až se některý vůz posune aspoň o půl pixelu
+    const mPerPx = (40_075_016 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (512 * Math.pow(2, z));
+    const tol = (mPerPx * 0.5) / 111_320;
+    let changed = inView.length !== drawn.size || live3d || followId !== null || ts - lastFull > 5000;
+    if (!changed)
+      for (const x of inView) {
+        const o = drawn.get(x.id);
+        if (!o || Math.abs(o[0] - x.lon) > tol * 1.5 || Math.abs(o[1] - x.lat) > tol || Math.abs(o[2] - x.bearing) > 4) {
+          changed = true;
+          break;
+        }
+      }
+    if (!changed) return;
+    drawn.clear();
+    lastFull = ts;
+    for (const x of inView) drawn.set(x.id, [x.lon, x.lat, x.bearing]);
+    const features: GeoJSON.Feature[] = inView.map((x) => ({
       type: "Feature",
       properties: { id: x.id, line: x.v.line, icon: iconFor(x.v), bearing: x.bearing, t: x.track || x.snapped ? 1 : 0, color: ICONS[iconFor(x.v).slice(4) as keyof typeof ICONS] },
       geometry: { type: "Point", coordinates: [x.lon, x.lat] },
@@ -495,6 +545,8 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     applyLimits(false);
     unsubscribe();
     if (raf) cancelAnimationFrame(raf);
+    if (sleepT) window.clearTimeout(sleepT);
+    stopped = true; // po odpojení už nic neplánovat
     if (three) {
       if (map.getLayer("vozy-3d")) map.removeLayer("vozy-3d");
       if (map.getLayer("mesto-3d")) map.removeLayer("mesto-3d");
@@ -503,6 +555,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   }) as LiveHandle;
   handle.set3d = (on, variant) => {
     want3d = on;
+    kick();
     if (on && window.location.search.includes("mapdebug")) Object.assign(window, { __live: handle });
     if (on && !three) {
       loading ??= import("./vehicles3d").then(({ createVehicles3D }) => {
@@ -533,6 +586,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     }
     followEnd = onEnd;
     followId = id;
+    kick();
     followStart = performance.now();
     followMissing = 0;
     camBearing = map.getBearing();
@@ -543,6 +597,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   };
   handle.setSim = (step) => {
     simStep = step;
+    kick();
   };
   handle.setGyro = (on) => {
     setGyro(on && followId !== null && rideView !== "third");

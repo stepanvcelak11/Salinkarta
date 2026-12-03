@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { useApi } from "@/hooks/useApi";
 import { useLocation } from "@/hooks/useLocation";
 import { useNow } from "@/hooks/useNow";
+import { setEcoPref } from "@/lib/power";
 import { useMyPlaces } from "@/hooks/useMyPlaces";
 import { useSettings } from "@/hooks/useSettings";
 import { decodePlaces } from "@/lib/share";
@@ -84,7 +85,9 @@ export function BrnoGoApp() {
     () => ({ liveVehicles: settings.liveVehicles, reachMap: settings.reachMap, walkSpeedKmh: settings.walkSpeedKmh, detour: settings.detour, accessible: settings.accessible, learnDelays: settings.learnDelays }),
     [settings.liveVehicles, settings.reachMap, settings.walkSpeedKmh, settings.detour, settings.accessible, settings.learnDelays],
   );
-  const location = useLocation(settings.locationMode, settings.simulatedPlaceId);
+  // přesná GPS během hlídané cesty (stav cesty se zjistí až níž – předává se přes stav)
+  const [tripRunning, setTripRunning] = useState(false);
+  const location = useLocation(settings.locationMode, settings.simulatedPlaceId, { precise: tripRunning });
   // vzhled z nastavení (motiv, barva, písmo)
   useEffect(() => {
     if (loaded) applyAppearance(settings.appearance);
@@ -93,6 +96,9 @@ export function BrnoGoApp() {
   useEffect(() => {
     if (loaded) setMeLook(resolveMe(settings.me));
   }, [loaded, settings.me]);
+  useEffect(() => {
+    if (loaded) setEcoPref(settings.eco);
+  }, [loaded, settings.eco]);
   const stopsApi = useApi<StopsResponse>("/api/stops");
   const platformsApi = useApi<PlatformsResponse>("/api/platforms");
   const disruptionsApi = useApi<DisruptionsResponse>("/api/disruptions", 5 * 60_000);
@@ -199,6 +205,7 @@ export function BrnoGoApp() {
   const position = location.position ?? (manualStop ? { lat: manualStop.lat, lon: manualStop.lon } : null);
   const hasRealPosition = location.position !== null;
   const tripApi = useTrip(stops, location.position, settings.alerts, { walkSpeedKmh: settings.walkSpeedKmh, detour: settings.detour, exitBufferMin: settings.exitBufferMin });
+  useEffect(() => setTripRunning(!!tripApi.trip), [tripApi.trip]);
 
   // zkratky z manifestu (?action=night / ticket)
   useEffect(() => {

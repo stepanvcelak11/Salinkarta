@@ -2,13 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { directionDelays } from "@/lib/liveDepartures";
-import { subscribeVehicles } from "@/lib/liveStore";
-import type { StreamVehicle } from "@/lib/liveVehicles";
+import { currentVehicles, fetchSnapshot, streamActive } from "@/lib/liveStore";
 import type { Stop } from "@/lib/types";
 
+const EVERY_MS = 30_000;
+
 /**
- * Živá zpoždění podle linky a směru (medián vozů). Obnovuje se nejvýš jednou za 10 s,
- * ať se kvůli každé poloze nepřekresluje celá obrazovka. `null` = živá data nejsou.
+ * Živá zpoždění podle linky a směru (medián vozů), obnova jednou za 30 s a jen s aplikací
+ * na obrazovce. Když běží živá mapa, vezme vozy z jejího streamu, jinak stáhne malý snímek.
+ * `null` = živá data nejsou.
  */
 export function useLiveDelays(stops: Stop[], enabled = true): Map<string, number> | null {
   const [delays, setDelays] = useState<Map<string, number> | null>(null);
@@ -19,29 +21,34 @@ export function useLiveDelays(stops: Stop[], enabled = true): Map<string, number
   }, [stops]);
   const uRef = useRef(uName);
   uRef.current = uName;
+  const ready = uName.size > 0;
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !ready) return;
+    let alive = true;
     let last = 0;
-    let latest: Map<number, StreamVehicle> | null = null;
-    let timer: number | null = null;
-    const flush = () => {
-      timer = null;
+    const run = async () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < EVERY_MS - 1000) return;
       last = Date.now();
-      if (!latest) return;
-      const d = directionDelays(latest.values(), uRef.current);
-      setDelays(d.size ? d : null);
+      try {
+        const list = streamActive() ? [...currentVehicles().values()] : await fetchSnapshot();
+        if (!alive) return;
+        const d = directionDelays(list, uRef.current);
+        setDelays(d.size ? d : null);
+      } catch {
+        /* bez sítě – zůstane poslední odhad */
+      }
     };
-    const unsub = subscribeVehicles((all) => {
-      latest = all;
-      if (timer !== null) return;
-      timer = window.setTimeout(flush, Math.max(0, 10_000 - (Date.now() - last)));
-    });
+    void run();
+    const t = window.setInterval(run, EVERY_MS);
+    const onVis = () => void run();
+    document.addEventListener("visibilitychange", onVis);
     return () => {
-      unsub();
-      if (timer !== null) window.clearTimeout(timer);
+      alive = false;
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", onVis);
     };
-  }, [enabled]);
+  }, [enabled, ready]);
 
   return enabled ? delays : null;
 }
