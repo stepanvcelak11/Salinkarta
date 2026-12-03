@@ -118,17 +118,27 @@ export function BrnoGoApp() {
     if (!sheetMode || !el) return;
     let y0: number | null = null;
     let dy = 0;
+    let v = 0;
+    let t = 0;
     const low = () => el.dataset.low === "1";
     const start = (e: TouchEvent) => {
       // táhnout jde jen, když je panel odscrollovaný úplně nahoru
       y0 = window.scrollY <= 2 ? e.touches[0].clientY : null;
       dy = 0;
+      v = 0;
+      t = performance.now();
     };
     const move = (e: TouchEvent) => {
       if (y0 === null) return;
-      dy = e.touches[0].clientY - y0;
-      const pull = low() ? Math.min(0, dy) : Math.max(0, dy);
-      if (pull === 0) return;
+      const ny = e.touches[0].clientY - y0;
+      const now = performance.now();
+      v = 0.7 * v + 0.3 * ((ny - dy) / Math.max(1, now - t));
+      t = now;
+      dy = ny;
+      // správným směrem 1:1, opačným jen s odporem (gumička)
+      // tažení nahoru u vytaženého panelu = běžné posouvání obsahu
+      if (!low() && dy <= 0) return;
+      const pull = low() ? (dy < 0 ? dy : Math.sqrt(dy) * 2) : dy;
       e.preventDefault();
       el.style.transition = "none";
       el.style.transform = `translateY(calc(var(--low) + ${pull}px))`;
@@ -138,8 +148,9 @@ export function BrnoGoApp() {
       y0 = null;
       el.style.transition = "";
       el.style.transform = "";
-      if (!low() && dy > 60) setLowPanel(true);
-      else if (low() && dy < -40) setLowPanel(false);
+      // stačí i rychlé švihnutí
+      if (!low() && (dy > 60 || (v > 0.5 && dy > 15))) setLowPanel(true);
+      else if (low() && (dy < -40 || (v < -0.5 && dy < -12))) setLowPanel(false);
     };
     el.addEventListener("touchstart", start, { passive: true });
     el.addEventListener("touchmove", move, { passive: false });
@@ -429,7 +440,7 @@ export function BrnoGoApp() {
         wide
           ? `order-1 w-[min(36rem,46vw)] shrink-0 border-r border-line/60 pl-[env(safe-area-inset-left)] ${sideHidden ? "hidden" : ""}`
           : mapHome
-            ? `relative z-10 mx-auto mt-[46dvh] max-w-xl rounded-t-3xl bg-bg shadow-sheet transition-transform duration-[400ms] ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform [transform:translateY(var(--low))] ${lowPanel ? "[--low:calc(54dvh-11.5rem)]" : "[--low:0px]"}`
+            ? `relative z-10 mx-auto mt-[46dvh] max-w-xl rounded-t-3xl bg-bg shadow-sheet transition-transform duration-[480ms] ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform [transform:translateY(var(--low))] ${lowPanel ? "[--low:calc(54dvh-11.5rem)]" : "[--low:0px]"}`
             : "mx-auto max-w-xl"
       }`}
     >
@@ -461,7 +472,7 @@ export function BrnoGoApp() {
         </div>
       </header>}
 
-      <main className="space-y-4 px-4 pt-3">
+      <main className="stagger space-y-4 px-4 pt-3">
         {tripApi.trip && <TripBanner trip={tripApi.trip} state={tripApi.state} onOpen={() => setSheet("trip")} />}
         {homeBlocks.map((b) => {
           switch (b) {

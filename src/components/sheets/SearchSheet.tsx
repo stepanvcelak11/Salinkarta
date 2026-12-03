@@ -378,7 +378,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
             connection={c}
             walkMin={0}
             now={now}
-            user={null}
+            user={position}
             showCatch={false}
             target={to ? { lat: to.lat, lon: to.lon, name: to.name } : null}
             fastest={arriveAt === null && results.length > 1 && c.arrival === Math.min(...results.map((x) => x.arrival))}

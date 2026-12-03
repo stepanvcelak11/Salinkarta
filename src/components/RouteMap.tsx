@@ -24,7 +24,8 @@ export function RouteMap({ connection, user, target, vehicleId, className = "h-6
   const firstPath = connection.legs[0].path;
   const lastPath = connection.legs[connection.legs.length - 1].path;
   const pts: LatLon[] = legs.flatMap((l) => l.path!);
-  if (user && firstPath?.length) pts.push(user);
+  // moje poloha do výřezu jen, když jsem poblíž začátku trasy (hledání odjinud by mapu oddálilo)
+  if (user && firstPath?.length && distM(user, firstPath[0]) < 2500) pts.push(user);
   if (target && lastPath?.length) pts.push(target);
   const live = useMapPrefs().liveVehicles;
   const ctxRef = useRef<ReadyCtx | null>(null);

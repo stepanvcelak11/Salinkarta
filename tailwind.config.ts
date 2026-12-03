@@ -29,13 +29,23 @@ export default {
         sheet: "0 -8px 32px -8px rgb(0 0 0 / 0.35)",
         dock: "0 8px 30px -6px rgb(0 0 0 / 0.25), 0 2px 6px rgb(0 0 0 / 0.06)",
       },
+      // plynulejší výchozí přechody (i pro scale/translate jako samostatné vlastnosti)
+      transitionProperty: {
+        DEFAULT: "color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, scale, translate, rotate, filter, backdrop-filter",
+      },
+      transitionTimingFunction: { DEFAULT: "cubic-bezier(.2,.8,.2,1)", spring: "cubic-bezier(.34,1.4,.64,1)" },
+      transitionDuration: { DEFAULT: "200ms" },
       keyframes: {
         "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
+        "fade-up": { from: { opacity: "0", transform: "translateY(10px)" }, to: { opacity: "1", transform: "none" } },
+        expand: { from: { opacity: "0", transform: "translateY(-6px)" }, to: { opacity: "1", transform: "none" } },
         "slide-down": { from: { transform: "translateY(-100%)", opacity: "0" }, to: { transform: "translateY(0)", opacity: "1" } },
         pulse2: { "0%,100%": { opacity: "1" }, "50%": { opacity: ".55" } },
       },
       animation: {
-        "fade-in": "fade-in .2s ease-out",
+        "fade-in": "fade-in .25s cubic-bezier(.2,.8,.2,1)",
+        "fade-up": "fade-up .45s cubic-bezier(.2,.8,.2,1) both",
+        expand: "expand .3s cubic-bezier(.2,.8,.2,1) both",
         "slide-down": "slide-down .3s cubic-bezier(.2,.8,.2,1)",
         pulse2: "pulse2 1.6s ease-in-out infinite",
       },

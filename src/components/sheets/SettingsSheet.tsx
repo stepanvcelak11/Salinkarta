@@ -94,7 +94,7 @@ function Section({ id, open, onToggle, Icon, title, summary, children }: { id: S
         </span>
         <ChevronDown className={`h-5 w-5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
-      {open && <div className="space-y-4 border-t border-line/70 p-3.5">{children}</div>}
+      {open && <div className="animate-expand space-y-4 border-t border-line/70 p-3.5">{children}</div>}
     </section>
   );
 }
