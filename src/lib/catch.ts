@@ -24,6 +24,9 @@ export function catchVerdict(departureMs: number, delayMin: number | null, walkM
   const effectiveDeparture = departureMs + Math.max(0, delayMin ?? 0) * 60_000;
   const untilRaw = (effectiveDeparture - nowMs) / 60_000;
   const reserveMin = (untilRaw < 0 ? Math.floor(untilRaw) : shownMinutes(untilRaw)) - shownWalkMinutes(walkMin);
+  // stojíš na zastávce (nebo kousek od ní) a vůz právě odjíždí / má odjet před chvílí –
+  // šaliny často jedou o chvilku později, tak ho nabídni („Nestihneš“ by tě zbytečně odradilo)
+  if (walkMin <= 1.5 && untilRaw >= -1.5 && untilRaw < 2) return { status: "run", reserveMin, label: "Odjíždí – naskoč!" };
   if (reserveMin >= 2) return { status: "relaxed", reserveMin, label: `Vyraz do ${reserveMin} min` };
   if (reserveMin >= 0) return { status: "hurry", reserveMin, label: "Vyraz hned!" };
   if (reserveMin === -1) return { status: "run", reserveMin, label: "Jen poklusem" };

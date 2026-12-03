@@ -74,6 +74,9 @@ export function accessibleParams<T extends { transferMin: number; transferPenalt
 }
 
 /** Spoje ze zastávky do cíle podle jízdního řádu (null = zastávka neexistuje). */
+/** jak dávno odjeté spoje (podle jízdního řádu) se ještě hledají */
+export const RECENT_MS = 2 * 60_000;
+
 export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: number): ConnectionsResponse | null {
   if (q.arriveBy) return runArriveBy(index, q, q.arriveBy, q.at ?? nowMs);
   const { from, toLat, toLon, limit, speed, detour, style, toStops, fromLat, fromLon, originWalk } = q;
@@ -87,7 +90,10 @@ export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: 
   const routeOptions = {
     ...DEFAULT_ROUTE_OPTIONS,
     nowMs,
-    limit,
+    // i spoje, které podle jízdního řádu odjely před chvílí – šalina často jede o minutu později
+    // a stojíš-li na zastávce, chceš ji vidět (co už opravdu odjelo, vyřadí API podle živých poloh)
+    fromMs: q.at ? nowMs : nowMs - RECENT_MS,
+    limit: q.at ? limit : limit + 2,
     walkSpeedKmh: speed,
     detour,
     transferMin: styleParams.transferMin,

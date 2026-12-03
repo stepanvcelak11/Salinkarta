@@ -39,6 +39,19 @@ export async function GET(req: Request) {
     c.arrival += lastDelay * 60_000;
   }
 
+  // spoje „před chvílí“: nechat jen ty, co ještě neodjely – vůz je teprve na cestě / stojí na
+  // zastávce, nebo podle zpoždění ještě nemá odjet; pak oříznout na požadovaný počet
+  if (!at) {
+    const kept = connections.filter((c) => {
+      const l = c.legs[0];
+      if (l.departure >= nowMs) return true;
+      if (l.vehicle) return l.vehicle.etaMs >= nowMs - 30_000;
+      return l.departure + Math.max(0, l.delayMin ?? 0) * 60_000 >= nowMs - 60_000;
+    });
+    connections.splice(0, connections.length, ...kept.slice(0, q.data.limit));
+    if (!connections.length && !base.message) base.message = "V nejbližších 2,5 hodinách nejede žádný vhodný spoj.";
+  }
+
   const body: ConnectionsResponse = base;
   return json(body, cacheHeaders(20, 60));
 }

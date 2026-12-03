@@ -110,7 +110,11 @@ export async function offlineAnswer(url: string): Promise<unknown | null> {
   const now = Date.now();
   if (u.pathname === "/api/connections") {
     const q = connectionsQuery.safeParse(params);
-    return q.success ? runConnections(idx, q.data, q.data.at ?? now) : null;
+    if (!q.success) return null;
+    const r = runConnections(idx, q.data, q.data.at ?? now);
+    // bez živých poloh: z „před chvílí“ odjetých nech jen spoje do minuty zpátky
+    if (r && !q.data.at) r.connections = r.connections.filter((c) => c.legs[0].departure >= now - 60_000).slice(0, q.data.limit);
+    return r;
   }
   if (u.pathname === "/api/departures") {
     const q = departuresQuery.safeParse(params);

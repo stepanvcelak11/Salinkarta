@@ -69,6 +69,18 @@ describe("Stíhám to?", () => {
   });
 });
 
+describe("Stíhám to? – stojím na zastávce", () => {
+  const now = Date.UTC(2026, 0, 1, 12);
+  it("vůz právě odjíždí nebo měl odjet před minutou → naskoč", () => {
+    expect(catchVerdict(now, null, 0.5, now)).toMatchObject({ status: "run", label: "Odjíždí – naskoč!" });
+    expect(catchVerdict(now - 60_000, null, 1, now).status).toBe("run");
+  });
+  it("dávno odjetý nebo daleko → nestihneš", () => {
+    expect(catchVerdict(now - 3 * 60_000, null, 1, now).status).toBe("missed");
+    expect(catchVerdict(now - 60_000, null, 4, now).status).toBe("missed");
+  });
+});
+
 describe("čas", () => {
   it("pražské minuty v zimě (UTC+1)", () => {
     expect(pragueMinutes(Date.UTC(2026, 0, 15, 7, 30))).toBe(8 * 60 + 30);

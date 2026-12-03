@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Map as MapIcon, MoonStar, Search, SlidersHorizontal, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useApi } from "@/hooks/useApi";
 import { useLocation } from "@/hooks/useLocation";
 import { useNow } from "@/hooks/useNow";
@@ -61,6 +62,16 @@ const TramSimulator = dynamic(() => import("./TramSimulator").then((m) => m.Tram
 const HomeMap = dynamic(() => import("./HomeMap").then((m) => m.HomeMap), { ssr: false, loading: () => <div className="h-full w-full animate-pulse bg-card-2" /> });
 
 type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "brno3d" | "sim" | "departures" | "import" | "trip" | null;
+
+/**
+ * Vykreslit do <body>: panel s kartami nad mapou je posunutý (transform), takže „fixed“ prvky
+ * uvnitř (lišta, tabule) by se posouvaly s ním a mohly skončit mimo obrazovku.
+ */
+function ToBody({ children }: { children: React.ReactNode }) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => setEl(document.body), []);
+  return el ? createPortal(children, el) : null;
+}
 
 export function BrnoGoApp() {
   const { settings, loaded, save, update } = useSettings();
@@ -607,7 +618,7 @@ export function BrnoGoApp() {
         </button>
       </main>
 
-      <BottomBar items={settings.dock} side={wide} compact={shortScreen} hidden={sideHidden} onOpen={(s) => setSheet(s === "map" ? "searchMap" : s)} />
+      <ToBody><BottomBar items={settings.dock} side={wide} compact={shortScreen} hidden={sideHidden} onOpen={(s) => setSheet(s === "map" ? "searchMap" : s)} /></ToBody>
       {sheet === "sim" && <TramSimulator user={location.position} onClose={closeSheet} />}
 
       <ConnectionsSheet
@@ -659,7 +670,7 @@ export function BrnoGoApp() {
           closeSheet();
         }}
       />
-      {board && <DepartureBoard stop={board} onClose={() => setBoard(null)} />}
+      {board && <ToBody><DepartureBoard stop={board} onClose={() => setBoard(null)} /></ToBody>}
       <Brno3DSheet open={sheet === "brno3d"} onClose={closeSheet} stops={stops} start={selected?.stop ?? null} user={location.position} />
       <SearchSheet
         open={sheet === "search" || sheet === "searchMap"}

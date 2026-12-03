@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 interface Props {
   open: boolean;
@@ -111,7 +112,9 @@ export function BottomSheet({ open, onClose, title, subtitle, children, footer, 
 
   if (!mounted) return null;
 
-  return (
+  // do <body>: panel s kartami nad mapou je posunutý (transform) a „fixed“ uvnitř něj by se
+  // posunul s ním – spodek panelu (např. Ukončit cestu) pak byl mimo obrazovku
+  return createPortal(
     <div className="fixed inset-0 z-50" role="presentation">
       <div
         ref={backRef}
@@ -148,6 +151,7 @@ export function BottomSheet({ open, onClose, title, subtitle, children, footer, 
         {footer && <div className="border-t border-line bg-bg px-4 pt-3 pb-safe">{footer}</div>}
         {!footer && <div className="pb-safe" />}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
