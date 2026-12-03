@@ -454,6 +454,13 @@ export class TramSim {
       const branches = n.branches
         .filter((b) => sNow === null || b.edge === this.edge || (n.prefix.get(`${this.edge.id}-${b.edge.id}`) ?? 0) > sNow + 3)
         .map((b) => ({ edgeId: b.edge.id, dir: turnLabel(b.turn), turn: b.turn, to: this.g.nodes.get(b.edge.to)?.name || "?", recommended: rec?.id === b.edge.id, chosen: cur?.id === b.edge.id }));
+      // stejný název (jiná nástupiště téže zastávky) – doplň, kam kolej vede dál
+      for (const b of branches)
+        if (branches.filter((o) => o.to === b.to).length > 1) {
+          const e = this.g.edges[b.edgeId];
+          const after = [...new Set((this.g.nodes.get(e.to)?.out ?? []).map((x) => this.g.nodes.get(x.to)?.name).filter(Boolean))];
+          if (after.length) b.to += ` → ${after.slice(0, 2).join(" / ")}`;
+        }
       return branches.length > 1 ? { node: n.key, dist, branches } : null;
     };
     if (from && from.branches.length && this.s < from.decide + 2) junction = mk(from, Math.max(0, from.decide - this.s), this.s);
