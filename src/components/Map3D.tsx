@@ -277,24 +277,25 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
         )}
         {liveOn && !loading && !riding && <LiveSourceBadge className="absolute bottom-2 left-2 z-10" />}
         {riding && (
-          <div className="absolute inset-x-2 bottom-2 z-10 flex flex-wrap items-center gap-2 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
-            <Video className="h-4 w-4 shrink-0 text-accent" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate">Jedeš s vozem linky {riding.line} (č. {riding.id})</span>
-              <span className="block text-[10px] font-semibold text-muted">Táhni prstem po mapě – rozhlédneš se</span>
-            </span>
+          <div className="absolute inset-x-2 bottom-2 z-10 flex flex-col gap-1.5 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
+            <div className="flex items-center gap-2">
+              <Video className="h-4 w-4 shrink-0 text-accent" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">Jedeš s vozem linky {riding.line} (č. {riding.id})</span>
+                <span className="block truncate text-[10px] font-semibold text-muted">Táhni = rozhlížení · dva prsty = zoom</span>
+              </span>
+              <button type="button" className="btn-soft min-h-8 shrink-0 px-2.5 text-xs" onClick={() => liveRef.current?.follow(null)}>
+                <X className="h-3.5 w-3.5" /> Vystoupit
+              </button>
+            </div>
             <RideViewSwitch
               value={rideView}
               onChange={(v) => {
                 setRideView(v);
                 liveRef.current?.setRideView(v);
               }}
-              onZoom={(d) => liveRef.current?.rideZoom(d)}
               onGyro={(on) => liveRef.current?.setGyro(on)}
             />
-            <button type="button" className="btn-soft min-h-8 px-2.5 text-xs" onClick={() => liveRef.current?.follow(null)}>
-              <X className="h-3.5 w-3.5" /> Vystoupit
-            </button>
           </div>
         )}
       </div>

@@ -26,13 +26,11 @@ const VIEWS: { v: RideView; label: string; hint: string }[] = [
 export function RideViewSwitch({
   value,
   onChange,
-  onZoom,
   onGyro,
   className = "",
 }: {
   value: RideView;
   onChange: (v: RideView) => void;
-  onZoom?: (d: number) => void;
   /** rozhlížení natáčením telefonu (řidič / uvnitř) */
   onGyro?: (on: boolean) => void;
   className?: string;
@@ -98,27 +96,6 @@ export function RideViewSwitch({
         </button>
       )}
       {note && <span className="basis-full text-[10px] font-semibold text-warn">{note}</span>}
-      {/* zvenku jde pohled přiblížit (jinak také dvěma prsty nebo kolečkem) */}
-      {onZoom && value === "third" && (
-        <div className="flex rounded-full bg-card-2 p-0.5">
-          <button
-            type="button"
-            aria-label="Přiblížit"
-            onClick={() => onZoom(1)}
-            className="min-h-7 w-7 rounded-full text-sm font-extrabold"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            aria-label="Oddálit"
-            onClick={() => onZoom(-1)}
-            className="min-h-7 w-7 rounded-full text-sm font-extrabold"
-          >
-            −
-          </button>
-        </div>
-      )}
     </div>
   );
 }
