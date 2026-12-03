@@ -30,6 +30,8 @@ import type { DisruptionsResponse, StopsResponse, Weather } from "@/lib/types";
 import { BottomBar, type ToolSheet } from "./BottomBar";
 import { MapPrefsContext } from "./MapPrefs";
 import { DestinationGrid } from "./DestinationGrid";
+import { NextDepartures } from "./NextDepartures";
+import { useLiveDelays } from "@/hooks/useLiveDelays";
 import { DisruptionBanner } from "./DisruptionBanner";
 import { HomeNotices } from "./HomeNotices";
 import { ImportView } from "./PlacesShare";
@@ -180,6 +182,7 @@ export function BrnoGoApp() {
     : settings.home.blocks;
 
   const stops = useMemo(() => stopsApi.data?.stops ?? [], [stopsApi.data]);
+  const liveDelays = useLiveDelays(stops);
   useEffect(() => setStopNames(stops), [stops]);
   // odjezdová tabule z odkazu (?tabule=zastávka) – např. tablet na zdi
   const boardLink = useRef(false);
@@ -412,6 +415,11 @@ export function BrnoGoApp() {
             setDestination(d);
             setSheet("connections");
           }}
+          delays={liveDelays}
+          now={now}
+          lineModes={lineModes}
+          onBoard={(s) => setBoard(s)}
+          onPeek={() => !wide && setLowPanel(true)}
           bottomInset={wide ? 0 : lowPanel ? 184 : Math.round(window.innerHeight * 0.54)}
           onPickPlace={(p) => {
             setSearchTo(p);
@@ -504,7 +512,7 @@ export function BrnoGoApp() {
             <MapIcon className="h-5 w-5" /> Mapa
           </button>
         </div>
-        {mapHome && <p className="mt-1.5 px-1 text-xs text-muted">Nebo klepni kamkoli do mapy – na zastávku i na libovolné místo – a hledám spoje tam.</p>}
+        {mapHome && <p className="mt-1.5 px-1 text-xs text-muted">Klepni na zastávku v mapě a uvidíš, co z ní jede. Klepnutím kamkoli jinam hledám spoje tam.</p>}
 
                 </div>
               );
@@ -532,6 +540,8 @@ export function BrnoGoApp() {
           onDepartures={() => setSheet("departures")}
           on3d={() => setSheet("brno3d")}
         />
+
+        {selected && <NextDepartures stop={selected.stop} now={now} delays={liveDelays} onAll={() => setSheet("departures")} />}
 
         {stopsApi.error && !stopsApi.data && (
           <div className="card p-4 text-sm">
@@ -665,6 +675,7 @@ export function BrnoGoApp() {
         onClose={closeSheet}
         stop={selected?.stop ?? null}
         now={now}
+        delays={liveDelays}
         onBoard={() => {
           setBoard(selected?.stop ?? null);
           closeSheet();
@@ -683,6 +694,7 @@ export function BrnoGoApp() {
         stops={stops}
         position={location.position}
         currentStop={selected?.stop ?? null}
+        destinations={settings.destinations}
         weights={settings.weights}
         walkSpeedKmh={settings.walkSpeedKmh}
         detour={settings.detour}

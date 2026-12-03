@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowUpDown, CalendarClock, ChevronDown, Flag, Map as MapIcon, Search, WifiOff } from "lucide-react";
+import { ArrowUpDown, CalendarClock, ChevronDown, Flag, History, Map as MapIcon, Search, Star, WifiOff } from "lucide-react";
+import { loadRecent, pushRecent, type RecentPlace } from "@/lib/recentPlaces";
 import { fetchApi } from "@/lib/apiFetch";
 import { formatClock } from "@/lib/time";
 import dynamic from "next/dynamic";
@@ -36,6 +37,8 @@ interface Props {
   startOnMap?: boolean;
   /** otevřít rovnou s tímto cílem a hned hledat (klepnutí do mapy na úvodní obrazovce) */
   initialTo?: PickedPlace | null;
+  /** moje cíle (Domů, Práce…) jako rychlá volba */
+  destinations?: { id: string; label: string; placeName: string; lat: number; lon: number }[];
   /** „Jedu tímto“ – spustí hlídání cesty (cíl, chůze na výchozí zastávku v min) */
   onRide?: (c: Connection, target: LatLon & { name: string }, walkMin: number) => void;
 }
@@ -51,7 +54,18 @@ function toLocalInput(ms: number): string {
 }
 
 /** Klasické vyhledávání spojení odkudkoliv kamkoliv, teď nebo do budoucna. */
-export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange, startOnMap = false, initialTo = null, onRide }: Props) {
+export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange, startOnMap = false, initialTo = null, onRide, destinations = [] }: Props) {
+  const [recent, setRecent] = useState<RecentPlace[]>([]);
+  useEffect(() => {
+    if (open) setRecent(loadRecent());
+  }, [open]);
+  /** rychlá volba cíle: rovnou hledá */
+  const quickTo = (p: PickedPlace) => {
+    setTo(p);
+    setMapFor(null);
+    setResults(null);
+    setAutoSearch(true);
+  };
   const { accessible } = useMapPrefs();
   const [from, setFrom] = useState<PickedPlace | null>(null);
   const [to, setTo] = useState<PickedPlace | null>(null);
@@ -134,6 +148,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
     setLoading(true);
     setError(null);
     try {
+      if (!append) setRecent(pushRecent(to));
       const params = new URLSearchParams({
         from: originStop.id,
         toLat: String(to.lat),
@@ -244,6 +259,22 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
             <span className="h-px flex-1 bg-line" aria-hidden />
           </div>
           <PlacePicker label="Kam" value={to?.name ?? ""} stops={stops} position={position} onPick={(p) => (setTo(p), setResults(null))} />
+          {(destinations.length > 0 || recent.length > 0) && (
+            <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 pt-1.5" aria-label="Rychlá volba cíle">
+              {destinations.map((d) => (
+                <button key={d.id} type="button" onClick={() => quickTo({ name: d.label, lat: d.lat, lon: d.lon })} className={`chip shrink-0 py-1.5 ${to?.name === d.label ? "bg-accent text-white" : "bg-accent/10 text-accent"}`}>
+                  <Star className="h-3.5 w-3.5" /> {d.label}
+                </button>
+              ))}
+              {recent
+                .filter((r) => !destinations.some((d) => d.label === r.name))
+                .map((r) => (
+                  <button key={r.name} type="button" onClick={() => quickTo(r)} className={`chip max-w-[14rem] shrink-0 py-1.5 ${to?.name === r.name ? "bg-ink text-bg" : "bg-card-2 text-ink"}`}>
+                    <History className="h-3.5 w-3.5 shrink-0 text-muted" /> <span className="truncate">{r.name}</span>
+                  </button>
+                ))}
+            </div>
+          )}
           <div className="flex gap-1.5 pt-1.5">
             <button type="button" onClick={() => setMapFor(mapFor === "to" ? null : "to")} className={`chip flex-1 justify-center py-2 ${mapFor === "to" ? "bg-accent text-white" : "bg-card-2 text-ink"}`}>
               <MapIcon className="h-3.5 w-3.5" /> Cíl na mapě

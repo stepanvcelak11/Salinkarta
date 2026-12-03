@@ -8,17 +8,28 @@ import type { DeparturesResponse, Stop } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
 import { LineBadge } from "../LineBadge";
 import { SourceNote } from "../SourceNote";
+import { LiveDot, depLabel } from "../NextDepartures";
+import { byDirection, withDelays, type LiveDep } from "@/lib/liveDepartures";
+
+/** „8, 14, 22 min“ – nebo plné popisky, když jsou mezi nimi i časy */
+function laterLabel(ds: LiveDep[], now: number): string {
+  const l = ds.map((d) => depLabel(d, now));
+  return l.every((x) => x.endsWith(" min")) ? `${l.map((x) => x.slice(0, -4)).join(", ")} min` : l.join(", ");
+}
 
 const collator = new Intl.Collator("cs", { numeric: true });
 
 /** Odjezdová tabule: všechny nejbližší odjezdy z vybrané zastávky. */
-export function DeparturesSheet({ open, onClose, stop, now, onBoard }: { open: boolean; onClose: () => void; stop: Stop | null; now: number; onBoard?: () => void }) {
+export function DeparturesSheet({ open, onClose, stop, now, onBoard, delays = null }: { open: boolean; onClose: () => void; stop: Stop | null; now: number; onBoard?: () => void; delays?: Map<string, number> | null }) {
   const [line, setLine] = useState<string>("all");
+  const [view, setView] = useState<"time" | "dir">("time");
   useEffect(() => setLine("all"), [stop?.id]);
   const { data, error, loading, reload } = useApi<DeparturesResponse>(open && stop ? `/api/departures?stop=${encodeURIComponent(stop.id)}&limit=60&horizon=120` : null, 60_000);
 
   const lines = useMemo(() => [...new Set((data?.departures ?? []).map((d) => d.line))].sort(collator.compare), [data]);
-  const items = (data?.departures ?? []).filter((d) => d.departure >= now - 30_000 && (line === "all" || d.line === line)).slice(0, 30);
+  const live = useMemo(() => withDelays(data?.departures ?? [], delays, now), [data, delays, now]);
+  const items = live.filter((d) => line === "all" || d.line === line).slice(0, 30);
+  const groups = useMemo(() => byDirection(live.filter((d) => line === "all" || d.line === line), 4), [live, line]);
 
   return (
     <BottomSheet
@@ -26,7 +37,7 @@ export function DeparturesSheet({ open, onClose, stop, now, onBoard }: { open: b
       onClose={onClose}
       tall
       title={stop ? `Odjezdy · ${stop.name}` : "Odjezdy"}
-      subtitle="Podle jízdního řádu na nejbližší 2 hodiny"
+      subtitle={delays ? "Nejbližší 2 hodiny · zpoždění živě podle poloh vozů" : "Podle jízdního řádu na nejbližší 2 hodiny"}
       footer={
         <div className="flex gap-2">
           <button type="button" className="btn-soft flex-1" onClick={reload} disabled={loading}>
@@ -55,21 +66,59 @@ export function DeparturesSheet({ open, onClose, stop, now, onBoard }: { open: b
           })}
         </div>
       )}
+      <div role="radiogroup" aria-label="Řazení" className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-card-2 p-1 text-xs font-bold">
+        {([["time", "Podle času"], ["dir", "Podle směru"]] as const).map(([v, l]) => (
+          <button key={v} type="button" role="radio" aria-checked={view === v} onClick={() => setView(v)} className={`rounded-lg py-1.5 ${view === v ? "bg-card text-ink shadow-sm" : "text-muted"}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {data && view === "dir" && (
+        <ul className="card divide-y divide-line/70 overflow-hidden">
+          {groups.map((g) => (
+            <li key={g.key} className="flex items-center gap-3 px-3.5 py-2.5">
+              <LineBadge line={g.line} mode={g.mode} night={g.night} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{g.headsign}</span>
+                <span className="flex items-center gap-2 text-[11px] text-muted">
+                  {g.platform && <span>nástupiště {g.platform}</span>}
+                  <LiveDot delay={g.next[0].delayMin} />
+                </span>
+              </span>
+              <span className="shrink-0 text-right">
+                <span className={`block text-base font-extrabold tabular-nums leading-tight ${(g.next[0].expected - now) / 60_000 < 1.5 ? "text-accent" : ""}`}>{depLabel(g.next[0], now)}</span>
+                {g.next.length > 1 && (
+                  <span className="block text-[11px] font-semibold tabular-nums text-muted">
+                    pak {laterLabel(g.next.slice(1), now)}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+          {groups.length === 0 && <li className="p-4 text-sm text-muted">V nejbližších 2 hodinách odsud nic nejede.</li>}
+        </ul>
+      )}
       {loading && !data && <div className="h-40 animate-pulse rounded-2xl bg-card-2" />}
       {error && !data && <p className="card p-4 text-sm text-muted">{error}</p>}
-      {data && (
+      {data && view === "time" && (
         <ul className="card divide-y divide-line/70 overflow-hidden">
           {items.map((d) => {
-            const min = (d.departure - now) / 60_000;
+            const min = (d.expected - now) / 60_000;
             return (
               <li key={d.id} className="flex items-center gap-3 px-3.5 py-2.5">
                 <LineBadge line={d.line} mode={d.mode} night={d.night} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{d.headsign}</span>
-                  {d.platform?.code && <span className="block text-[11px] text-muted">nástupiště {d.platform.code}</span>}
+                  <span className="flex items-center gap-2 text-[11px] text-muted">
+                    {d.platform?.code && <span>nástupiště {d.platform.code}</span>}
+                    <LiveDot delay={d.delayMin} />
+                  </span>
                 </span>
                 <span className="text-right">
-                  <span className="block text-sm font-extrabold tabular-nums">{formatClock(d.departure)}</span>
+                  <span className="block text-sm font-extrabold tabular-nums">
+                    {d.delayMin ? <span className="mr-1 text-[11px] font-semibold text-muted line-through">{formatClock(d.departure)}</span> : null}
+                    {formatClock(d.expected)}
+                  </span>
                   <span className={`block text-[11px] font-semibold ${min < 3 ? "text-warn" : "text-muted"}`}>{min < 0.5 ? "odjíždí" : `za ${formatIn(min)}`}</span>
                 </span>
               </li>

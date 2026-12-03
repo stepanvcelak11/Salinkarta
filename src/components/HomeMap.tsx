@@ -1,13 +1,15 @@
 "use client";
 
 import type { MapMouseEvent } from "maplibre-gl";
-import { Box, LocateFixed } from "lucide-react";
+import { Box, LocateFixed, Monitor, Navigation, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { haversine } from "@/lib/geo";
 import { MODE_COLOR } from "@/lib/map/runtime";
 import type { Destination } from "@/lib/settings";
 import type { LatLon, Stop } from "@/lib/types";
 import type { PickedPlace } from "./PlacePicker";
+import { LineBadge } from "./LineBadge";
+import { NextDepartures } from "./NextDepartures";
 import { ReachButton } from "./ReachButton";
 import { useMapPrefs } from "./MapPrefs";
 import { VectorMap, type MapPoint, type ReadyCtx } from "./VectorMap";
@@ -39,13 +41,30 @@ interface Props {
   top?: ReactNode;
   /** kolik px mapy zespodu zakrývá panel – střed mapy (a poloha) se drží ve viditelné části */
   bottomInset?: number;
+  /** živá zpoždění podle linky a směru (pro odjezdy v kartě zastávky) */
+  delays?: Map<string, number> | null;
+  now?: number;
+  /** velká odjezdová tabule zastávky */
+  onBoard?: (s: Stop) => void;
+  lineModes?: Record<string, Stop["modes"][number]>;
+  /** otevřela se karta zastávky (např. stáhnout panel, ať je vidět celá) */
+  onPeek?: () => void;
 }
 
 /**
  * Živá mapa okolí na úvodní obrazovce: vozy (klepnutím karta vozu), zastávky a moje cíle.
- * Klepnutí na zastávku nebo kamkoli do mapy hledá spoje tam.
+ * Klepnutí na zastávku ukáže její odjezdy, klepnutí jinam hledá spoje tam.
  */
-export function HomeMap({ center, user, stops, destinations, stop, onDestination, onPickPlace, className = "", top, bottomInset = 0 }: Props) {
+export function HomeMap({ center, user, stops, destinations, stop, onDestination, onPickPlace, className = "", top, bottomInset = 0, delays = null, now = Date.now(), onBoard, lineModes = {}, onPeek }: Props) {
+  // klepnutá zastávka: karta s nejbližšími odjezdy
+  const [peek, setPeek] = useState<Stop | null>(null);
+  const peekRef = useRef(peek);
+  peekRef.current = peek;
+  const onPeekRef = useRef(onPeek);
+  onPeekRef.current = onPeek;
+  useEffect(() => {
+    if (peek) onPeekRef.current?.();
+  }, [peek]);
   const { liveVehicles } = useMapPrefs();
   const ctx = useRef<ReadyCtx | null>(null);
   const [is3d, setIs3d] = useState(false);
@@ -92,6 +111,7 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
       onPointClick={(id) => {
         const d = destinations.find((x) => `d:${x.id}` === id);
         if (d) onDestination(d);
+        else if (id === "stop" && stop) setPeek(stop);
       }}
       onReady={(c) => {
         ctx.current = c;
@@ -112,7 +132,10 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
           const name = hit?.properties?.name as string | undefined;
           const ll = { lat: e.lngLat.lat, lon: e.lngLat.lng };
           const st = name ? stopsRef.current.filter((s) => s.name === name).sort((a, b) => haversine(a, ll) - haversine(b, ll))[0] : undefined;
-          if (st) pickRef.current({ name: st.name, lat: st.lat, lon: st.lon, stopId: st.id });
+          if (st) {
+            setPeek(st);
+            m.easeTo({ center: [st.lon, st.lat], duration: 500 });
+          } else if (peekRef.current) setPeek(null);
           else {
             // místo bez zastávky: pojmenuj podle nejbližší zastávky
             let best: { s: Stop; d: number } | null = null;
@@ -155,6 +178,42 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
           <LocateFixed className="h-4 w-4 text-bus" />
         </button>
       </div>
+      {peek && (
+        <div
+          key={peek.id}
+          role="dialog"
+          aria-label={`Zastávka ${peek.name}`}
+          className="absolute inset-x-2 top-[calc(max(0.5rem,env(safe-area-inset-top))+2.75rem)] z-10 mx-auto flex max-w-md animate-fade-up flex-col rounded-2xl bg-card/95 p-3 shadow-card backdrop-blur"
+          style={{ maxHeight: `calc(100% - ${bottomInset}px - max(0.5rem, env(safe-area-inset-top)) - 3.5rem)` }}
+        >
+          <div className="mb-1 flex items-start gap-2">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-base font-extrabold leading-tight">{peek.name}</span>
+              <span className="mt-1 flex flex-wrap gap-1">
+                {peek.lines.slice(0, 12).map((l) => (
+                  <LineBadge key={l} line={l} mode={lineModes[l] ?? peek.modes[0] ?? "bus"} night={l.startsWith("N")} size="xs" />
+                ))}
+              </span>
+            </span>
+            <button type="button" onClick={() => setPeek(null)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-card-2 active:scale-95" aria-label="Zavřít zastávku">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <NextDepartures stop={peek} now={now} delays={delays} max={4} title="Odjezdy" compact />
+          </div>
+          <div className="mt-2 flex gap-2">
+            <button type="button" className="btn-primary flex-1 py-2 text-sm" onClick={() => (pickRef.current({ name: peek.name, lat: peek.lat, lon: peek.lon, stopId: peek.id }), setPeek(null))}>
+              <Navigation className="h-4 w-4" /> Jet sem
+            </button>
+            {onBoard && (
+              <button type="button" className="btn-soft flex-1 py-2 text-sm" onClick={() => onBoard(peek)}>
+                <Monitor className="h-4 w-4" /> Celá tabule
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </VectorMap>
   );
 }
