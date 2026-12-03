@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, Box, CarFront, CircleParking, LifeBuoy, Map, MoonStar, Settings2, Ticket, TriangleAlert } from "lucide-react";
+import { BarChart3, Box, CarFront, CircleParking, LifeBuoy, Map, MoonStar, Settings2, Ticket, TramFront, TriangleAlert } from "lucide-react";
 import type { DockItem } from "@/lib/settings";
 
 export type ToolSheet = "parking" | "traffic" | "rescue" | "ticket" | "settings" | "stats";
@@ -15,16 +15,18 @@ export const DOCK_META: Record<DockTarget, { label: string; Icon: typeof Ticket;
   disruptions: { label: "Výluky", Icon: TriangleAlert, tint: "text-amber-500", hint: "Omezení provozu MHD" },
   map: { label: "Mapa", Icon: Map, tint: "text-tram", hint: "Spojení výběrem v mapě" },
   brno3d: { label: "3D Brno", Icon: Box, tint: "text-sky-500", hint: "Zastávky a živé vozy ve 3D" },
+  sim: { label: "Autoškola", Icon: TramFront, tint: "text-tram", hint: "Řiď šalinu po Brně (simulátor)" },
   stats: { label: "Moje MHD", Icon: BarChart3, tint: "text-violet-500", hint: "Statistiky mých cest" },
   settings: { label: "Nastavení", Icon: Settings2, tint: "text-muted", hint: "" },
 };
 
 /** Plovoucí spodní lišta – obsah si uživatel volí v Nastavení. */
-export function BottomBar({ items, onOpen, side = false, compact = false }: { items: DockItem[]; onOpen: (s: DockTarget) => void; side?: boolean; compact?: boolean }) {
+export function BottomBar({ items, onOpen, side = false, compact = false, hidden = false }: { items: DockItem[]; onOpen: (s: DockTarget) => void; side?: boolean; compact?: boolean; hidden?: boolean }) {
+  if (hidden) return null;
   const all: DockTarget[] = [...items, "settings"];
   return (
     <nav
-      className={`dock fixed z-40 ${side ? "left-[calc(env(safe-area-inset-left)+0.75rem)] w-[calc(min(36rem,46vw)-1.5rem)]" : "inset-x-0 mx-auto w-[calc(100%-1.5rem)] max-w-md"}`}
+      className={`dock fixed z-40 ${side ? "left-[calc(env(safe-area-inset-left)+0.75rem)] w-[calc(min(36rem,46vw)-1.5rem-env(safe-area-inset-left))]" : "inset-x-0 mx-auto w-[calc(100%-1.5rem)] max-w-md"}`}
       aria-label="Rychlé nástroje"
     >
       <ul className="grid rounded-2xl border border-line/70 bg-card/90 p-1 shadow-dock backdrop-blur-xl" style={{ gridTemplateColumns: `repeat(${all.length}, minmax(0, 1fr))` }}>

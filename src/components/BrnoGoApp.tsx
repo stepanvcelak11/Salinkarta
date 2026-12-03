@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Map as MapIcon, MoonStar, Search, SlidersHorizontal, WifiOff } from "lucide-react";
+import { ChevronLeft, ChevronRight, Map as MapIcon, MoonStar, Search, SlidersHorizontal, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { useLocation } from "@/hooks/useLocation";
@@ -13,7 +13,7 @@ import { stopChances } from "@/lib/gpsAverage";
 import type { PlatformsResponse } from "@/app/api/platforms/route";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { nearestStops, primaryMode, rankStops, type RankedStop } from "@/lib/scoring";
-import type { Destination } from "@/lib/settings";
+import { DOCK_MAX, type Destination } from "@/lib/settings";
 import { pragueMinutes } from "@/lib/time";
 import { isNightTime } from "@/lib/timeContext";
 import { logPick, smartOrder } from "@/lib/habits";
@@ -56,9 +56,10 @@ import { DepartureBoard } from "./DepartureBoard";
 import dynamic from "next/dynamic";
 import { TripBanner, TripSheet } from "./sheets/TripSheet";
 
+const TramSimulator = dynamic(() => import("./TramSimulator").then((m) => m.TramSimulator), { ssr: false });
 const HomeMap = dynamic(() => import("./HomeMap").then((m) => m.HomeMap), { ssr: false, loading: () => <div className="h-full w-full animate-pulse bg-card-2" /> });
 
-type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "brno3d" | "departures" | "import" | "trip" | null;
+type Sheet = ToolSheet | "connections" | "night" | "location" | "disruptions" | "search" | "searchMap" | "brno3d" | "sim" | "departures" | "import" | "trip" | null;
 
 export function BrnoGoApp() {
   const { settings, loaded, save, update } = useSettings();
@@ -93,6 +94,15 @@ export function BrnoGoApp() {
   const wide = useMediaQuery("(min-width: 1024px), (orientation: landscape) and (min-width: 560px) and (max-height: 600px)");
   // telefon na šířku: málo místa na výšku – nižší lišta nástrojů
   const shortScreen = useMediaQuery("(max-height: 600px)");
+  // vedle mapy jde panel s kartami odsunout – celá obrazovka pro mapu (jízda s vozem, 3D)
+  const [panelHidden, setPanelHidden] = useState(false);
+  const sideHidden = wide && panelHidden;
+  // nová Autoškola šaliny: jednou ji přidej do spodní lišty, je-li v ní místo
+  useEffect(() => {
+    if (!loaded || settings.simDock) return;
+    const room = settings.dock.length < DOCK_MAX && !settings.dock.includes("sim");
+    update({ simDock: true, ...(room ? { dock: [...settings.dock, "sim"] } : {}) });
+  }, [loaded, settings.simDock, settings.dock, update]);
   const mapHome = wide || settings.layout === "map";
   // panel přes mapu jde stáhnout dolů – víc mapy, nahoře zůstane jen kousek
   const [lowPanel, setLowPanel] = useState(false);
@@ -395,12 +405,24 @@ export function BrnoGoApp() {
         />
       </div>
     )}
+    {wide && (
+      <button
+        type="button"
+        onClick={() => setPanelHidden((h) => !h)}
+        aria-label={sideHidden ? "Ukázat panel s kartami" : "Odsunout panel – víc místa pro mapu"}
+        aria-expanded={!sideHidden}
+        className="fixed top-1/2 z-40 flex h-16 w-7 -translate-y-1/2 items-center justify-center rounded-r-xl border border-l-0 border-line/70 bg-card/95 text-muted shadow-card backdrop-blur active:scale-95"
+        style={{ left: sideHidden ? "env(safe-area-inset-left)" : "min(36rem, 46vw)" }}
+      >
+        {sideHidden ? <ChevronRight className="h-5 w-5" /> : <ChevronLeft className="h-5 w-5" />}
+      </button>
+    )}
     <div
       ref={panelRef}
       data-low={sheetMode && lowPanel ? "1" : "0"}
       className={`min-h-dvh pb-32 ${
         wide
-          ? "order-1 w-[min(36rem,46vw)] shrink-0 border-r border-line/60 pl-[env(safe-area-inset-left)]"
+          ? `order-1 w-[min(36rem,46vw)] shrink-0 border-r border-line/60 pl-[env(safe-area-inset-left)] ${sideHidden ? "hidden" : ""}`
           : mapHome
             ? `relative z-10 mx-auto mt-[46dvh] max-w-xl rounded-t-3xl bg-bg shadow-sheet transition-transform duration-[400ms] ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform [transform:translateY(var(--low))] ${lowPanel ? "[--low:calc(54dvh-11.5rem)]" : "[--low:0px]"}`
             : "mx-auto max-w-xl"
@@ -569,7 +591,8 @@ export function BrnoGoApp() {
         </button>
       </main>
 
-      <BottomBar items={settings.dock} side={wide} compact={shortScreen} onOpen={(s) => setSheet(s === "map" ? "searchMap" : s)} />
+      <BottomBar items={settings.dock} side={wide} compact={shortScreen} hidden={sideHidden} onOpen={(s) => setSheet(s === "map" ? "searchMap" : s)} />
+      {sheet === "sim" && <TramSimulator user={location.position} onClose={closeSheet} />}
 
       <ConnectionsSheet
         open={sheet === "connections"}
