@@ -46,6 +46,47 @@ export type DockItem = (typeof DOCK_ITEMS)[number];
 export const DOCK_MAX = 4;
 export const DEFAULT_DOCK: DockItem[] = ["parking", "traffic", "rescue", "ticket"];
 
+/** vzhled mé polohy na mapě */
+export const ME_STYLES = ["pulse", "radar", "arrow", "neon", "vehicle", "avatar", "heart", "star", "orbit", "pin"] as const;
+export type MeStyle = (typeof ME_STYLES)[number];
+export const ME_COLORS = { blue: "#1E88E5", red: "#E53935", green: "#16A34A", purple: "#7C3AED", orange: "#F97316", yellow: "#EAB308", pink: "#EC4899", teal: "#0D9488", black: "#1F2937" } as const;
+export type MeColor = keyof typeof ME_COLORS;
+export const ME_EMOJI = ["😎", "🙂", "🐱", "🐶", "🦊", "🐻", "🐼", "🐸", "🦄", "👻", "🚀", "🧑‍🎓"] as const;
+export const ME_SIZES = { s: 0.8, m: 1, l: 1.25 } as const;
+export const ME_SPEEDS = ["off", "slow", "normal", "fast"] as const;
+
+const meCustomSchema = z.object({
+  color: z.enum(Object.keys(ME_COLORS) as [MeColor, ...MeColor[]]),
+  size: z.enum(["s", "m", "l"]),
+  speed: z.enum(ME_SPEEDS),
+  emoji: z.string().min(1).max(16),
+  vehicle: z.enum(["tram", "trolleybus", "bus"]),
+  initials: z.string().max(3),
+  cone: z.boolean(),
+  rainbow: z.boolean(),
+});
+export type MeCustom = z.infer<typeof meCustomSchema>;
+export type MeLook = MeCustom & { style: MeStyle };
+
+const ME_BASE: MeCustom = { color: "blue", size: "m", speed: "normal", emoji: "😎", vehicle: "tram", initials: "JÁ", cone: true, rainbow: true };
+/** výchozí úprava každého stylu (vlastní barva apod.) */
+export const ME_DEFAULTS: Record<MeStyle, MeCustom> = {
+  pulse: { ...ME_BASE },
+  radar: { ...ME_BASE, color: "green" },
+  arrow: { ...ME_BASE },
+  neon: { ...ME_BASE, color: "pink" },
+  vehicle: { ...ME_BASE, color: "red" },
+  avatar: { ...ME_BASE, color: "orange", emoji: "🦊" },
+  heart: { ...ME_BASE, color: "pink" },
+  star: { ...ME_BASE, color: "yellow" },
+  orbit: { ...ME_BASE, color: "purple" },
+  pin: { ...ME_BASE, color: "red" },
+};
+/** vzhled vybraného stylu včetně mých úprav */
+export function resolveMe(me: { style: MeStyle; custom: Partial<Record<MeStyle, Partial<MeCustom>>> }, style: MeStyle = me.style): MeLook {
+  return { ...ME_DEFAULTS[style], ...(me.custom[style] ?? {}), style };
+}
+
 export const THEMES = ["system", "light", "dark"] as const;
 export const ACCENTS = ["red", "blue", "green", "purple", "orange", "pink"] as const;
 export type Accent = (typeof ACCENTS)[number];
@@ -101,6 +142,14 @@ export const settingsSchema = z.object({
       reduceMotion: z.boolean().default(false),
       /** vysoký kontrast (výraznější text a okraje) */
       contrast: z.enum(["normal", "high"]).default("normal"),
+    })
+    .default({}),
+  /** jak vypadá moje poloha na mapě */
+  me: z
+    .object({
+      style: z.enum(ME_STYLES).catch("pulse").default("pulse"),
+      /** moje úpravy jednotlivých stylů (každý si pamatuje svoje) */
+      custom: z.record(z.enum(ME_STYLES), meCustomSchema.partial()).catch({}).default({}),
     })
     .default({}),
   /** úvodní obrazovka: co a v jakém pořadí ukazovat */
@@ -165,6 +214,7 @@ export const DEFAULT_SETTINGS: Settings = {
   liveVehicles: true,
   reachMap: false,
   appearance: { theme: "system", accent: "red", textScale: 1, reduceMotion: false, contrast: "normal" },
+  me: { style: "pulse", custom: {} },
   home: { blocks: [...DEFAULT_HOME], density: "comfy", night: "always" },
   smartOrder: true,
   alerts: { leaveLeadMin: 1, alight: true, transfer: true, keepAwake: false },

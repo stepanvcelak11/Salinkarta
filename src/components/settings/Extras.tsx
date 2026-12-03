@@ -2,11 +2,12 @@
 
 import { ArrowDown, ArrowUp, BellRing, Check, Copy, Download, EyeOff, Plus, QrCode, ScanLine, Share2, Smartphone, X } from "lucide-react";
 import QRCode from "qrcode";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isPinStyle, meElement } from "@/lib/map/userMarker";
 import { backupUrl, decodeBackup, encodeBackup, extractBackup } from "@/lib/backup";
 import { offlineInfo, prefetchOffline, prefetchTiles, type OfflineInfo } from "@/lib/offline/timetable";
 import { askNotify, notifyPermission, type NotifyPermission } from "@/lib/notify";
-import { ACCENT_RGB, ACCENTS, HOME_BLOCKS, type Destination, type HomeBlock, type Settings } from "@/lib/settings";
+import { ACCENT_RGB, ACCENTS, HOME_BLOCKS, ME_COLORS, ME_DEFAULTS, ME_EMOJI, ME_STYLES, resolveMe, type MeColor, type MeCustom, type MeLook, type MeStyle, type Destination, type HomeBlock, type Settings } from "@/lib/settings";
 import type { Amenity } from "@/lib/types";
 import { ScanView } from "../PlacesShare";
 
@@ -382,5 +383,141 @@ export function HomeLayoutEditor({ value, onChange }: { value: Settings["home"];
         </div>
       </div>
     </>
+  );
+}
+
+export const ME_LABEL: Record<MeStyle, string> = { pulse: "Vlnky", radar: "Radar", arrow: "Šipka", neon: "Neon", vehicle: "Vozidlo", avatar: "Postavička", heart: "Srdce", star: "Hvězda", orbit: "Planeta", pin: "Špendlík" };
+const ME_COLOR_LABEL: Record<MeColor, string> = { blue: "Modrá", red: "Červená", green: "Zelená", purple: "Fialová", orange: "Oranžová", yellow: "Žlutá", pink: "Růžová", teal: "Tyrkysová", black: "Černá" };
+const MAP_BG =
+  "linear-gradient(90deg,transparent 46%,rgb(var(--line)/.9) 46%,rgb(var(--line)/.9) 54%,transparent 54%),linear-gradient(0deg,transparent 30%,rgb(var(--line)/.7) 30%,rgb(var(--line)/.7) 36%,transparent 36%),rgb(var(--card-2))";
+
+/** Živý náhled značky mé polohy na kousku „mapy“. */
+function MePreview({ look, h = 84 }: { look: MeLook; h?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const key = JSON.stringify(look);
+  useEffect(() => {
+    ref.current?.replaceChildren(meElement(look));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  // špendlíky mají špičku v místě polohy → posunout dolů, ať se vejdou
+  return <div ref={ref} className="pointer-events-none flex items-center justify-center" style={{ height: h, paddingTop: isPinStyle(look.style) ? 30 : 0 }} />;
+}
+
+function Seg<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div>
+      <span className="label">{label}</span>
+      <div className="grid gap-1 rounded-xl bg-card-2 p-1" style={{ gridTemplateColumns: `repeat(${options.length},minmax(0,1fr))` }} role="radiogroup" aria-label={label}>
+        {options.map(([v, t]) => (
+          <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)} className={`min-h-8 truncate rounded-lg px-1 text-xs font-bold ${value === v ? "bg-card text-ink shadow-sm" : "text-muted"}`}>
+            {t}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Toggle({ on, title, onChange }: { on: boolean; title: string; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex w-full items-center gap-3 rounded-xl bg-card-2 p-3 text-left">
+      <span className="min-w-0 flex-1 text-sm font-semibold">{title}</span>
+      <span className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${on ? "bg-ok" : "bg-line"}`} aria-hidden>
+        <span className={`h-5 w-5 rounded-full bg-white shadow transition ${on ? "translate-x-5" : ""}`} />
+      </span>
+    </button>
+  );
+}
+
+type MeSettings = Settings["me"];
+
+/** Vzhled mé polohy na mapě: 10 stylů, každý si pamatuje vlastní úpravy. */
+export function MeLookEditor({ value, onChange }: { value: MeSettings; onChange: (v: MeSettings) => void }) {
+  const cur = resolveMe(value);
+  const st = value.style;
+  const set = (patch: Partial<MeCustom>) => onChange({ ...value, custom: { ...value.custom, [st]: { ...(value.custom[st] ?? {}), ...patch } } });
+  const changed = !!value.custom[st] && Object.keys(value.custom[st]!).length > 0;
+  return (
+    <div className="space-y-3">
+      <div>
+        <span className="label">Moje poloha na mapě</span>
+        <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label="Vzhled mé polohy">
+          {ME_STYLES.map((s) => {
+            const on = st === s;
+            return (
+              <button key={s} type="button" role="radio" aria-checked={on} aria-label={ME_LABEL[s]} onClick={() => onChange({ ...value, style: s })} className={`min-w-0 overflow-hidden rounded-xl text-center transition ${on ? "ring-2 ring-accent" : "ring-1 ring-line"}`}>
+                <span className="block overflow-hidden" style={{ background: MAP_BG }}>
+                  <span className="block origin-center scale-[.72]">
+                    <MePreview look={resolveMe(value, s)} h={72} />
+                  </span>
+                </span>
+                <span className={`block truncate px-0.5 py-0.5 text-[10px] font-bold ${on ? "text-accent" : "text-muted"}`}>{ME_LABEL[s]}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-2xl p-3 ring-1 ring-line">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm font-extrabold">Upravit: {ME_LABEL[st]}</p>
+          {changed && (
+            <button type="button" className="chip bg-card-2 text-muted" onClick={() => onChange({ ...value, custom: { ...value.custom, [st]: {} } })}>
+              Výchozí
+            </button>
+          )}
+        </div>
+        <div className="overflow-hidden rounded-xl" style={{ background: MAP_BG }}>
+          <MePreview look={cur} h={110} />
+        </div>
+        {!(st === "neon" && cur.rainbow) && (
+          <div>
+            <span className="label">Barva</span>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Barva">
+              {(Object.keys(ME_COLORS) as MeColor[]).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  role="radio"
+                  aria-checked={cur.color === c}
+                  aria-label={ME_COLOR_LABEL[c]}
+                  onClick={() => set({ color: c })}
+                  className={`h-8 w-8 rounded-full border-2 border-white shadow ${cur.color === c ? "ring-2 ring-ink ring-offset-2 ring-offset-card" : ""}`}
+                  style={{ background: ME_COLORS[c] }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+        <Seg label="Velikost" value={cur.size} options={[["s", "Malá"], ["m", "Střední"], ["l", "Velká"]]} onChange={(size) => set({ size })} />
+        <Seg label="Animace" value={cur.speed} options={[["off", "Vypnutá"], ["slow", "Pomalá"], ["normal", "Běžná"], ["fast", "Rychlá"]]} onChange={(speed) => set({ speed })} />
+        {st === "vehicle" && <Seg label="Vozidlo" value={cur.vehicle} options={[["tram", "Šalina"], ["trolleybus", "Trolejbus"], ["bus", "Autobus"]]} onChange={(vehicle) => set({ vehicle })} />}
+        {st === "avatar" && (
+          <div>
+            <span className="label">Postavička</span>
+            <div className="grid grid-cols-6 gap-1.5" role="radiogroup" aria-label="Postavička">
+              {ME_EMOJI.map((e) => (
+                <button key={e} type="button" role="radio" aria-checked={cur.emoji === e} onClick={() => set({ emoji: e })} className={`flex h-10 items-center justify-center rounded-xl text-xl ${cur.emoji === e ? "bg-accent/15 ring-2 ring-accent" : "bg-card-2"}`}>
+                  {e}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {st === "pin" && (
+          <label className="block">
+            <span className="label">Text ve špendlíku (max. 3 znaky)</span>
+            <input className="input" value={cur.initials} maxLength={3} onChange={(e) => set({ initials: e.target.value.slice(0, 3) })} placeholder={ME_DEFAULTS.pin.initials} />
+          </label>
+        )}
+        {st === "arrow" && (
+          <>
+            <Toggle on={cur.cone} title="Kužel pohledu" onChange={(cone) => set({ cone })} />
+            <p className="text-xs text-muted">Šipka ukazuje, kam jdeš: při chůzi podle GPS, na místě podle kompasu (pokud ho telefon nabízí).</p>
+          </>
+        )}
+        {st === "neon" && <Toggle on={cur.rainbow} title="Duhový kroužek" onChange={(rainbow) => set({ rainbow })} />}
+      </div>
+    </div>
   );
 }

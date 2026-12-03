@@ -13,7 +13,7 @@ import { DOCK_META } from "../BottomBar";
 import { DestinationIcon, ICON_LABELS } from "../DestinationIcon";
 import { PlacePicker } from "../PlacePicker";
 import { TravelStyleSlider } from "../TravelStyleSlider";
-import { AppearanceEditor, BackupPanel, HomeLayoutEditor, NotifyButton, OfflineStatus, ShortcutButton, WhenRules } from "../settings/Extras";
+import { AppearanceEditor, ME_LABEL, MeLookEditor, BackupPanel, HomeLayoutEditor, NotifyButton, OfflineStatus, ShortcutButton, WhenRules } from "../settings/Extras";
 import { applyAppearance } from "@/lib/appearance";
 import { clearHabits, pickCounts } from "@/lib/habits";
 import type { Amenity } from "@/lib/types";
@@ -610,8 +610,9 @@ export function SettingsSheet({ open, onClose, settings, onSave, stops, position
           onToggle={toggle}
           Icon={MapIcon}
           title="Mapa"
-          summary={[draft.liveVehicles ? "živé vozy" : "bez vozů", draft.reachMap ? "dojezdová mapa" : null].filter(Boolean).join(" · ")}
+          summary={[draft.liveVehicles ? "živé vozy" : "bez vozů", draft.reachMap ? "dojezdová mapa" : null, `poloha: ${ME_LABEL[draft.me.style].toLowerCase()}`].filter(Boolean).join(" · ")}
         >
+          <MeLookEditor value={draft.me} onChange={(me) => setDraft((d) => ({ ...d, me }))} />
           <Switch
             checked={draft.liveVehicles}
             onChange={(v) => setDraft((d) => ({ ...d, liveVehicles: v }))}

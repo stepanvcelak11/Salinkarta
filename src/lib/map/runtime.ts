@@ -1,8 +1,9 @@
 /** Načtení MapLibre + PMTiles až na požádání (≈1 MB knihoven se nestahuje při startu appky). */
-import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
+import type { Map as MlMap } from "maplibre-gl";
 import type { Mode, Stop } from "@/lib/types";
 import { PALETTES, FONT, FONT_B, type MapVariant } from "./style";
 import { isDark } from "../appearance";
+import { placeMe } from "./userMarker";
 
 /**
  * Dlaždice mapy: náš server je čte ze souboru PMTiles AR Geodetu (celé Česko) a posílá
@@ -17,11 +18,12 @@ export const NIGHT_COLOR = "#24305E";
 
 type MapLib = typeof import("maplibre-gl");
 let libPromise: Promise<MapLib> | null = null;
+let libLoaded: MapLib | null = null;
 
 export function loadMapLib(): Promise<MapLib> {
   if (!libPromise) {
     libPromise = import("maplibre-gl")
-      .then((ml) => ((ml as unknown as { default?: MapLib }).default ?? ml) as MapLib)
+      .then((ml) => (libLoaded = ((ml as unknown as { default?: MapLib }).default ?? ml) as MapLib))
       .catch((e) => {
         libPromise = null;
         throw e;
@@ -105,18 +107,9 @@ export function addStopsLayer(map: MlMap, stops: Stop[], variant: MapVariant, op
   });
 }
 
-/** Modrá tečka polohy uživatele – přidá ji, nebo jen posune (null = schovat). */
+/** Moje poloha (vlastní animovaná značka, viz userMarker) – přidá ji, posune, nebo (null) schová. */
 export function addUserDot(map: MlMap, p: { lat: number; lon: number } | null) {
-  const data: GeoJSON.Geometry | GeoJSON.FeatureCollection = p ? { type: "Point", coordinates: [p.lon, p.lat] } : { type: "FeatureCollection", features: [] };
-  const src = map.getSource("ja") as GeoJSONSource | undefined;
-  if (src) {
-    src.setData(data);
-    return;
-  }
-  if (!p) return;
-  map.addSource("ja", { type: "geojson", data });
-  map.addLayer({ id: "ja-halo", type: "circle", source: "ja", paint: { "circle-radius": 16, "circle-color": "#1E88E5", "circle-opacity": 0.16 } });
-  map.addLayer({ id: "ja", type: "circle", source: "ja", paint: { "circle-radius": 7, "circle-color": "#1E88E5", "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
+  if (libLoaded) placeMe(libLoaded, map, p);
 }
 
 /** Štítek (pilulka) nad bodem – HTML prvek pro maplibregl.Marker. */

@@ -13,10 +13,11 @@ import { stopChances } from "@/lib/gpsAverage";
 import type { PlatformsResponse } from "@/app/api/platforms/route";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { nearestStops, primaryMode, rankStops, type RankedStop } from "@/lib/scoring";
-import { DOCK_MAX, type Destination } from "@/lib/settings";
+import { DOCK_MAX, resolveMe, type Destination } from "@/lib/settings";
 import { pragueMinutes } from "@/lib/time";
 import { isNightTime } from "@/lib/timeContext";
 import { logPick, smartOrder } from "@/lib/habits";
+import { setMeLook } from "@/lib/map/userMarker";
 import { applyAppearance } from "@/lib/appearance";
 import { decodeBackup } from "@/lib/backup";
 import { useTrip } from "@/hooks/useTrip";
@@ -75,6 +76,10 @@ export function BrnoGoApp() {
   useEffect(() => {
     if (loaded) applyAppearance(settings.appearance);
   }, [loaded, settings.appearance]);
+  // vzhled mé polohy na mapách
+  useEffect(() => {
+    if (loaded) setMeLook(resolveMe(settings.me));
+  }, [loaded, settings.me]);
   const stopsApi = useApi<StopsResponse>("/api/stops");
   const platformsApi = useApi<PlatformsResponse>("/api/platforms");
   const disruptionsApi = useApi<DisruptionsResponse>("/api/disruptions", 5 * 60_000);

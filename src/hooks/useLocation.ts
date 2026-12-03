@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { setMeHeading } from "@/lib/map/userMarker";
 import { GpsAverager, type GpsAverage } from "@/lib/gpsAverage";
 import { SIMULATED_PLACES } from "@/lib/places";
 import type { LatLon } from "@/lib/types";
@@ -45,6 +46,8 @@ export function useLocation(mode: "gps" | "simulated", simulatedPlaceId: string)
     const onPos = (pos: GeolocationPosition) => {
       if (!active) return;
       const c = pos.coords;
+      // směr chůze/jízdy pro šipku mé polohy (jen když se opravdu hýbu)
+      if (c.heading !== null && !Number.isNaN(c.heading) && (c.speed ?? 0) > 0.8) setMeHeading(c.heading);
       // stará poloha z mezipaměti do průměru nepatří
       const fresh = Date.now() - pos.timestamp < 30_000;
       const avg = fresh ? averager.current.add({ lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, t: pos.timestamp, speed: c.speed }) : null;

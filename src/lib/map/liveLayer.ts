@@ -9,6 +9,7 @@ import { MODE_COLOR, NIGHT_COLOR } from "./runtime";
 import { FONT_B, type MapVariant } from "./style";
 import type { RideView, Vehicles3D } from "./vehicles3d";
 import { sceneVariant } from "./sun";
+import { hideMe } from "./userMarker";
 
 export type { RideView };
 
@@ -573,6 +574,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
         delete hidden[id];
       }
     }
+    hideMe(map, close);
     // číslo linky sledovaného vozu by viselo přímo před kamerou
     if (map.getLayer("vozy")) map.setFilter("vozy", close ? ["!=", ["get", "id"], followId] : null);
     if (!close && followId !== null) followStart = performance.now();
