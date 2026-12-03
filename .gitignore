@@ -7,3 +7,6 @@ next-env.d.ts
 .vercel
 .DS_Store
 .cache
+
+# snímky z ručního testování
+aud/
