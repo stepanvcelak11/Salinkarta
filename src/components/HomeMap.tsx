@@ -62,6 +62,16 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
     [destinations, stop],
   );
   const origin = user ?? stop ?? center;
+  // první GPS poloha přijde často až po načtení mapy → jednou na ni mapu přesuň
+  // (jen když s mapou ještě nikdo nehýbal)
+  const centeredOnUser = useRef(!!user);
+  const moved = useRef(false);
+  const [mapReady, setMapReady] = useState(false);
+  useEffect(() => {
+    if (!user || centeredOnUser.current || !mapReady || !ctx.current) return;
+    centeredOnUser.current = true;
+    if (!moved.current) ctx.current.map.easeTo({ center: [user.lon, user.lat], duration: 700 });
+  }, [user, mapReady]);
   const insetRef = useRef(bottomInset);
   insetRef.current = bottomInset;
   // panel se vysune/stáhne → kamera plynule doladí střed, mapa se nepřekresluje na jinou velikost
@@ -86,6 +96,8 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
       onReady={(c) => {
         ctx.current = c;
         setIs3d(false);
+        c.map.on("dragstart", () => (moved.current = true));
+        setMapReady(true);
         c.map.setPadding({ top: 0, left: 0, right: 0, bottom: insetRef.current });
         const onClick = (e: MapMouseEvent) => {
           const m = c.map;

@@ -37,7 +37,7 @@ export function Brno3DSheet({ open, onClose, stops, start, user }: Props) {
             <PlacePicker label="" value={focus.name} stops={stops} position={user} stopsOnly buttonText="Přeletět na jinou zastávku…" onPick={(p) => setFocus({ name: p.name, lat: p.lat, lon: p.lon })} />
           </div>
           <button type="button" className="btn-soft shrink-0 justify-center" onClick={() => setSim(true)}>
-            <TramFront className="h-4 w-4 text-accent" /> Řídit šalinu – autoškola
+            <TramFront className="h-4 w-4 text-accent" /> Autoškola – řídit MHD
           </button>
         </div>
         {open && !sim && <Map3D stops={stops} focus={focus} user={user} className="h-[68dvh] [@media(max-height:600px)]:h-[calc(100dvh-8.5rem)]" />}

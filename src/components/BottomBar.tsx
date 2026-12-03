@@ -15,7 +15,7 @@ export const DOCK_META: Record<DockTarget, { label: string; Icon: typeof Ticket;
   disruptions: { label: "Výluky", Icon: TriangleAlert, tint: "text-amber-500", hint: "Omezení provozu MHD" },
   map: { label: "Mapa", Icon: Map, tint: "text-tram", hint: "Spojení výběrem v mapě" },
   brno3d: { label: "3D Brno", Icon: Box, tint: "text-sky-500", hint: "Zastávky a živé vozy ve 3D" },
-  sim: { label: "Autoškola", Icon: TramFront, tint: "text-tram", hint: "Řiď šalinu po Brně (simulátor)" },
+  sim: { label: "Autoškola", Icon: TramFront, tint: "text-tram", hint: "Řiď šalinu, autobus nebo trolejbus (simulátor)" },
   stats: { label: "Moje MHD", Icon: BarChart3, tint: "text-violet-500", hint: "Statistiky mých cest" },
   settings: { label: "Nastavení", Icon: Settings2, tint: "text-muted", hint: "" },
 };

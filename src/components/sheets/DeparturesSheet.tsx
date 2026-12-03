@@ -34,7 +34,7 @@ export function DeparturesSheet({ open, onClose, stop, now, onBoard }: { open: b
           </button>
           {onBoard && stop && (
             <button type="button" className="btn-soft flex-1" onClick={onBoard}>
-              <Monitor className="h-4 w-4" /> Tabule přes celou obrazovku
+              <Monitor className="h-4 w-4 shrink-0" /> Velká tabule
             </button>
           )}
         </div>

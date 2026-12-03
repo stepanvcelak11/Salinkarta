@@ -66,11 +66,12 @@ export function StopHeader({ selected, alternatives, isManual, atStopP = null, h
               <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm ${ICON_BG[selected.primaryMode]}`}>
                 <ModeIcon mode={selected.primaryMode} className="h-[22px] w-[22px]" colored={false} />
               </span>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1" style={{ containerType: "inline-size" }}>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
                   {isManual ? "Vybraná zastávka" : atStopP !== null ? `Stojíš tady · jistota ${Math.round(atStopP * 100)} %` : `Tvoje zastávka · ${modeLabel(selected.primaryMode).toLowerCase()}`}
                 </p>
-                <h1 className="truncate text-2xl font-extrabold leading-tight tracking-tight">{selected.stop.name}</h1>
+                {/* v úzkém sloupci (na šířku) se písmo zmenší, aby se název vešel celý */}
+                <h1 lang="cs" className="line-clamp-2 hyphens-auto break-words font-extrabold leading-tight tracking-tight" style={{ fontSize: "clamp(1.05rem, 15cqi, 1.5rem)" }}>{selected.stop.name}</h1>
               </div>
               <div className="flex shrink-0 gap-1.5">
                 {on3d && (

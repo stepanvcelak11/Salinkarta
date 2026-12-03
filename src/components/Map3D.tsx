@@ -93,7 +93,7 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
       scene3d(m, true, variant);
       addLinesLayer(m, variant, { opacity: 0.9 });
       addStopsLayer(m, stops, variant, { maxzoom: 15.5, labelMinzoom: 14 });
-      if (user) addUserDot(m, user);
+      if (userRef.current) addUserDot(m, userRef.current);
       // živé vozy MHD jako 3D modely (na terénu) – klepnutím na vůz s ním kamera pojede
       if (liveOn && !liveRef.current) {
         const h = attachLiveVehicles(m, { minzoom: 12 });
@@ -211,6 +211,14 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // poloha uživatele: GPS často odpoví až po načtení mapy
+  const userRef = useRef(user);
+  userRef.current = user;
+  useEffect(() => {
+    const m = mapRef.current;
+    if (m?.getSource("z3d")) addUserDot(m, user);
+  }, [user?.lat, user?.lon]);
 
   // přelet na jinou zastávku
   useEffect(() => {

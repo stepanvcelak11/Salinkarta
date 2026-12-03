@@ -155,6 +155,8 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   let followStart = 0;
   let followEnd: (() => void) | undefined;
   let followMissing = 0;
+  /** jak dlouho čekáme na výšku terénu pod vozem (dlaždice se nemusí nikdy načíst) */
+  let terrainWait = 0;
   let camBearing = 0;
   let rideView: RideView = "third";
   let simStep: ((dt: number, frames: MotionFrame[]) => MotionFrame | null) | null = null;
@@ -399,8 +401,11 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
           const pr = (pitch * Math.PI) / 180, lr = (look * Math.PI) / 180;
           const horiz = 12 * Math.sin(pr), altTo = alt - 12 * Math.cos(pr);
           const to: [number, number] = [at[0] + (Math.sin(lr) * horiz) / (111_320 * cosLat), at[1] + (Math.cos(lr) * horiz) / 111_320];
-          // terén pod vozem ještě není načtený (výška 0) – snímek přeskoč
-          if (!(map.getTerrain() && pose.z === 0))
+          // terén pod vozem ještě není načtený (výška 0) – snímek přeskoč, ale nejdéle 3 s:
+          // když se dlaždice terénu nenačte (slabá síť), kamera by jinak zůstala viset nad městem
+          const waitTerrain = map.getTerrain() && pose.z === 0 && (terrainWait += dt) < 3;
+          if (pose.z !== 0) terrainWait = 0;
+          if (!waitTerrain)
             try {
               const o = map.calculateCameraOptionsFromTo({ lng: at[0], lat: at[1] } as LngLat, alt, { lng: to[0], lat: to[1] } as LngLat, altTo);
               map.jumpTo({ center: o.center, zoom: o.zoom, bearing: o.bearing, pitch: o.pitch, elevation: altTo });

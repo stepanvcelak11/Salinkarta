@@ -128,10 +128,10 @@ function StopPicker({ label, options, value, onChange, allowEmpty }: { label: st
     return (f ? options.filter((o) => fold(o.name).includes(f)) : options).slice(0, 40);
   }, [q, options]);
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-1.5">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-extrabold uppercase tracking-wide text-muted">{label}</span>
-        <span className="truncate text-sm font-bold">{cur ? `${cur.name} → ${cur.dir}` : allowEmpty}</span>
+        <span className="shrink-0 text-xs font-extrabold uppercase tracking-wide text-muted">{label}</span>
+        <span className="min-w-0 truncate text-sm font-bold">{cur ? `${cur.name} → ${cur.dir}` : allowEmpty}</span>
       </div>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Hledat zastávku…" className="w-full rounded-xl bg-card-2 px-3 py-2 text-sm font-semibold outline-none" />
       <div className="max-h-40 overflow-y-auto rounded-xl bg-card-2 p-1">
@@ -812,7 +812,7 @@ export function TramSimulator({ user, onClose }: { user: LatLon | null; onClose:
           {err && <p className="text-sm text-warn">Síť tras se nepodařilo načíst. Zkus to znovu s připojením.</p>}
           {!g && !err && <div className="h-40 animate-pulse rounded-2xl bg-card-2" />}
           {g && (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
               <StopPicker label="Odkud vyjíždíš" options={options} value={start} onChange={(k) => k && setStart(k)} />
               <StopPicker label="Kam (volitelné)" options={options} value={dest} onChange={setDest} allowEmpty={mode === "tram" ? "Volná jízda – výhybky si volíš sám" : "Volná jízda – kam zatočíš, tam jedeš"} />
             </div>
@@ -840,7 +840,7 @@ export function TramSimulator({ user, onClose }: { user: LatLon | null; onClose:
                 setDriving(true);
               }}
             >
-              <TramFront className="h-4 w-4" /> Vyjet
+              {mode === "tram" ? <TramFront className="h-4 w-4" /> : <Bus className="h-4 w-4" />} Vyjet
             </button>
           </div>
         </div>

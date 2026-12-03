@@ -1,5 +1,5 @@
 /** Načtení MapLibre + PMTiles až na požádání (≈1 MB knihoven se nestahuje při startu appky). */
-import type { Map as MlMap } from "maplibre-gl";
+import type { GeoJSONSource, Map as MlMap } from "maplibre-gl";
 import type { Mode, Stop } from "@/lib/types";
 import { PALETTES, FONT, FONT_B, type MapVariant } from "./style";
 import { isDark } from "../appearance";
@@ -105,9 +105,16 @@ export function addStopsLayer(map: MlMap, stops: Stop[], variant: MapVariant, op
   });
 }
 
-/** Modrá tečka polohy uživatele. */
-export function addUserDot(map: MlMap, p: { lat: number; lon: number }) {
-  map.addSource("ja", { type: "geojson", data: { type: "Point", coordinates: [p.lon, p.lat] } });
+/** Modrá tečka polohy uživatele – přidá ji, nebo jen posune (null = schovat). */
+export function addUserDot(map: MlMap, p: { lat: number; lon: number } | null) {
+  const data: GeoJSON.Geometry | GeoJSON.FeatureCollection = p ? { type: "Point", coordinates: [p.lon, p.lat] } : { type: "FeatureCollection", features: [] };
+  const src = map.getSource("ja") as GeoJSONSource | undefined;
+  if (src) {
+    src.setData(data);
+    return;
+  }
+  if (!p) return;
+  map.addSource("ja", { type: "geojson", data });
   map.addLayer({ id: "ja-halo", type: "circle", source: "ja", paint: { "circle-radius": 16, "circle-color": "#1E88E5", "circle-opacity": 0.16 } });
   map.addLayer({ id: "ja", type: "circle", source: "ja", paint: { "circle-radius": 7, "circle-color": "#1E88E5", "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
 }

@@ -303,6 +303,13 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
     if (f) map.flyTo({ center: [f.lon, f.lat], zoom: Math.max(map.getZoom(), 16.5), duration: 900 });
   }, [ready, points, focusId]);
 
+  // poloha uživatele: GPS obvykle odpoví až po načtení mapy a pak se mění za chůze
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    addUserDot(map, user ?? null);
+  }, [ready, user?.lat, user?.lon]);
+
   const set3d = (on: boolean, view?: { center: LatLon; bearing?: number; zoom?: number; pitch?: number } | "keep") => {
     const map = mapRef.current;
     if (!map) return;
