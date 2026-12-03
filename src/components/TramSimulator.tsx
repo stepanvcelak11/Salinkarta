@@ -501,7 +501,8 @@ function Drive({ g, start, dest, veh, onExit }: { g: TrackGraph; start: string; 
       <div ref={ref} style={{ position: "absolute", inset: 0 }} role="application" aria-label="Simulátor MHD – pohled z kabiny" />
 
       {/* rychloměr a omezení */}
-      <div className="pointer-events-none absolute top-[max(0.5rem,env(safe-area-inset-top))] z-10 flex items-start gap-2" style={{ left: pad }}>
+      {/* na výšku se příští zastávka zalomí pod rychloměr, ať nic nepřekrývá tlačítka vpravo */}
+      <div className="pointer-events-none absolute top-[max(0.5rem,env(safe-area-inset-top))] z-10 flex max-w-[calc(100%-10.5rem)] flex-wrap items-start gap-2" style={{ left: pad }}>
         <div className="rounded-2xl bg-black/70 px-3 py-1.5 text-white shadow-card">
           <div className="flex items-baseline gap-1">
             <span className="text-3xl font-black tabular-nums leading-none">{s ? kmh(s.speed) : 0}</span>
@@ -526,7 +527,7 @@ function Drive({ g, start, dest, veh, onExit }: { g: TrackGraph; start: string; 
           </div>
         )}
         {s && (
-          <div className="max-w-[46vw] rounded-2xl bg-black/70 px-3 py-1.5 text-white shadow-card">
+          <div className="min-w-0 max-w-[min(46vw,100%)] rounded-2xl bg-black/70 px-3 py-1.5 text-white shadow-card">
             <div className="truncate text-[10px] font-bold uppercase opacity-70">{s.stopDone && s.atStop !== null && s.atStop > -14 ? "Obslouženo ✓" : "Příští zastávka"}</div>
             <div className="truncate text-sm font-extrabold">
               {s.nextStop?.name} · {Math.round(s.nextStop?.dist ?? 0)} m
@@ -544,12 +545,10 @@ function Drive({ g, start, dest, veh, onExit }: { g: TrackGraph; start: string; 
       </div>
 
       {/* body a konec */}
-      <div className="absolute top-[max(0.5rem,env(safe-area-inset-top))] z-10 flex items-center gap-1.5" style={{ right: "max(0.5rem, env(safe-area-inset-right))" }}>
-        {s && (
-          <div className="rounded-full bg-black/70 px-3 py-1.5 text-xs font-extrabold text-white shadow-card">
-            {s.score} b · {s.served} zast. · {s.km.toFixed(1)} km
-          </div>
-        )}
+      <div className="absolute top-[max(0.5rem,env(safe-area-inset-top))] z-10 flex flex-row-reverse flex-wrap items-center justify-start gap-1.5 [@media(orientation:portrait)]:w-[9.5rem]" style={{ right: "max(0.5rem, env(safe-area-inset-right))" }}>
+        <button type="button" className="flex h-9 items-center gap-1 rounded-full bg-black/70 px-3 text-xs font-bold text-white shadow-card" onClick={onExit}>
+          <X className="h-4 w-4" /> Konec
+        </button>
         <button
           type="button"
           aria-label={muted ? "Zapnout zvuk" : "Vypnout zvuk"}
@@ -561,13 +560,15 @@ function Drive({ g, start, dest, veh, onExit }: { g: TrackGraph; start: string; 
         >
           {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
         </button>
-        <button type="button" className="flex h-9 items-center gap-1 rounded-full bg-black/70 px-3 text-xs font-bold text-white shadow-card" onClick={onExit}>
-          <X className="h-4 w-4" /> Konec
-        </button>
+        {s && (
+          <div className="whitespace-nowrap rounded-full bg-black/70 px-2.5 py-1.5 text-[11px] font-extrabold text-white shadow-card">
+            {s.score} b · {s.served} zast. · {s.km.toFixed(1)} km
+          </div>
+        )}
       </div>
 
       {/* hlášky autoškoly */}
-      <div className="pointer-events-none absolute inset-x-0 top-[calc(max(0.5rem,env(safe-area-inset-top))+4.5rem)] z-10 flex flex-col items-center gap-1 px-20">
+      <div className="pointer-events-none absolute inset-x-0 top-[calc(max(0.5rem,env(safe-area-inset-top))+4.5rem)] z-10 flex flex-col items-center gap-1 px-20 [@media(orientation:portrait)]:top-[calc(max(0.5rem,env(safe-area-inset-top))+8.5rem)] [@media(orientation:portrait)]:px-4">
         {recent.slice(-2).map((e) => (
           <div key={e.id} className={`max-w-sm rounded-full px-3 py-1 text-center text-xs font-bold text-white shadow-card ${e.kind === "bad" ? "bg-red-600/90" : e.kind === "good" ? "bg-emerald-600/90" : "bg-black/70"}`}>
             {e.text}
@@ -731,8 +732,13 @@ export function TramSimulator({ user, onClose }: { user: LatLon | null; onClose:
   const [driving, setDriving] = useState(false);
   const [mount, setMount] = useState<HTMLElement | null>(null);
   useEffect(() => setMount(document.body), []);
+  // poloha jen pro výchozí zastávku – GPS chodí každou sekundu a nesmí simulátor resetovat
+  // (dřív se při každé poloze znovu načetla síť a během jízdy i celá 3D mapa → blikání a pád)
+  const userRef = useRef(user);
+  userRef.current = user;
 
   useEffect(() => {
+    const user = userRef.current;
     setG(null);
     setErr(false);
     setDest(null);
@@ -754,7 +760,7 @@ export function TramSimulator({ user, onClose }: { user: LatLon | null; onClose:
         setStart(best?.key ?? null);
       })
       .catch(() => setErr(true));
-  }, [user, mode]);
+  }, [mode]);
 
   // Esc zavře (při jízdě až po potvrzení tlačítkem Konec)
   useEffect(() => {
