@@ -259,6 +259,8 @@ export interface MotionFrame {
   s: number;
   /** bez vlastní trasy, ale přichycený na nakreslenou trasu linky */
   snapped?: boolean;
+  /** vůz ze simulátoru řidiče: dveře a rychlost řídí hráč, ve frontě se neodsouvá */
+  sim?: { doors: boolean; v: number };
 }
 
 /** Úsek s kolonou: rozsah na trase a poměr rychlosti v koloně. */

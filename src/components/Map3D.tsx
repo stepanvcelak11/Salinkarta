@@ -21,7 +21,7 @@ import type { LatLon, Stop } from "@/lib/types";
 /** Terén: výškové dlaždice Mapzen/AWS (celý svět, zdarma) – stejné jako 3D pohled AR Geodetu. */
 const TERRAIN_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 
-function style3d(variant: MapVariant, terrain: boolean): StyleSpecification {
+export function style3d(variant: MapVariant, terrain: boolean): StyleSpecification {
   const S = buildStyle(variant, tilesUrl(), new URL(GLYPHS_BASE, window.location.origin).href);
   const P = PALETTES[variant];
   const light = variant === "den";

@@ -493,7 +493,7 @@ function resolveQueue(list: VehObj[]) {
     let moved = false;
     for (const a of list) {
       for (const b of list) {
-        if (a === b || !a.placed.length || !b.placed.length) continue;
+        if (a === b || !a.placed.length || !b.placed.length || b.frame?.sim) continue;
         const fb = frontOf(b.placed, b.spec);
         const pa = a.placed[0];
         if (Math.hypot(fb[0] - pa.x, fb[1] - pa.y) > 70) continue;
@@ -889,7 +889,8 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       }
       o.seenAt = now;
       // rychlost z posunu po trase (při změně trasy se jen přenastaví)
-      if (o.lastTrack === f.track && dt > 0) {
+      if (f.sim) o.speed = f.sim.v;
+      else if (o.lastTrack === f.track && dt > 0) {
         const v = Math.max(0, (f.s - o.lastS) / dt);
         o.speed += (v - o.speed) * Math.min(1, dt * 2);
       }
@@ -926,6 +927,8 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       });
       // vůz ve frontě za jiným: dveře a cestující podle místa, kde opravdu stojí
       stopLogic(o.back > 0 && f.track ? { ...f, s: f.s - o.back } : f, o, now, dt);
+      // simulátor: dveře ovládá řidič
+      if (f.sim) o.doorsOpen = f.sim.doors;
       const mats = o.doorsOpen ? openMats : closedMats;
       for (const m of o.sections) if (m.material !== mats) m.material = mats;
     }
@@ -978,7 +981,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
       visits.set(key, visit);
     }
     visit.seenAt = now;
-    if (visit.phase === "approach" && Math.abs(ahead) < 14 && o.speed < 0.6) {
+    if (visit.phase === "approach" && Math.abs(ahead) < 14 && o.speed < 0.6 && (!f.sim || f.sim.doors)) {
       visit.phase = "dwell";
       o.doorsOpen = true;
       // čekající vyrazí ke dveřím
@@ -993,7 +996,7 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
         p.path = [best];
       }
     } else if (visit.phase === "dwell") {
-      if (o.speed > 1.2 || ahead < -8) {
+      if (f.sim ? !f.sim.doors : o.speed > 1.2 || ahead < -8) {
         visit.phase = "gone";
         o.doorsOpen = false;
         // kdo nestihl, ten zůstane a pak odejde

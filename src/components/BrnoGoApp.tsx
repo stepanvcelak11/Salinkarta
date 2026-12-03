@@ -89,8 +89,10 @@ export function BrnoGoApp() {
   useEffect(() => {
     if (sheet !== "search") setSearchTo(null);
   }, [sheet]);
-  // tablet / počítač: karty vlevo, mapa vpravo; v telefonu mapa jen v rozložení „Mapa“
-  const wide = useMediaQuery("(min-width: 1024px)");
+  // tablet / počítač a telefon na šířku: karty vlevo, mapa vpravo; v telefonu na výšku mapa jen v rozložení „Mapa“
+  const wide = useMediaQuery("(min-width: 1024px), (orientation: landscape) and (min-width: 560px) and (max-height: 600px)");
+  // telefon na šířku: málo místa na výšku – nižší lišta nástrojů
+  const shortScreen = useMediaQuery("(max-height: 600px)");
   const mapHome = wide || settings.layout === "map";
   // panel přes mapu jde stáhnout dolů – víc mapy, nahoře zůstane jen kousek
   const [lowPanel, setLowPanel] = useState(false);
@@ -360,7 +362,7 @@ export function BrnoGoApp() {
     {!settings.onboarded && !board && <Onboarding settings={settings} stops={stops} position={location.position} onDone={save} />}
     <div className={wide ? "flex" : ""}>
     {mapHome && (
-      <div className={wide ? "sticky top-0 order-2 h-dvh min-w-0 flex-1" : "fixed inset-x-0 top-0 z-0 h-dvh touch-none"}>
+      <div className={wide ? "sticky top-0 order-2 h-dvh min-w-0 flex-1 pr-[env(safe-area-inset-right)]" : "fixed inset-x-0 top-0 z-0 h-dvh touch-none"}>
         <HomeMap
           className="h-full"
           center={position ?? selected?.stop ?? { lat: 49.1951, lon: 16.6068 }}
@@ -398,7 +400,7 @@ export function BrnoGoApp() {
       data-low={sheetMode && lowPanel ? "1" : "0"}
       className={`min-h-dvh pb-32 ${
         wide
-          ? "order-1 w-[min(36rem,46vw)] shrink-0 border-r border-line/60"
+          ? "order-1 w-[min(36rem,46vw)] shrink-0 border-r border-line/60 pl-[env(safe-area-inset-left)]"
           : mapHome
             ? `relative z-10 mx-auto mt-[46dvh] max-w-xl rounded-t-3xl bg-bg shadow-sheet transition-transform duration-[400ms] ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform [transform:translateY(var(--low))] ${lowPanel ? "[--low:calc(54dvh-11.5rem)]" : "[--low:0px]"}`
             : "mx-auto max-w-xl"
@@ -567,7 +569,7 @@ export function BrnoGoApp() {
         </button>
       </main>
 
-      <BottomBar items={settings.dock} onOpen={(s) => setSheet(s === "map" ? "searchMap" : s)} />
+      <BottomBar items={settings.dock} side={wide} compact={shortScreen} onOpen={(s) => setSheet(s === "map" ? "searchMap" : s)} />
 
       <ConnectionsSheet
         open={sheet === "connections"}

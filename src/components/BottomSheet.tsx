@@ -96,7 +96,7 @@ export function BottomSheet({ open, onClose, title, subtitle, children, footer, 
         aria-modal="true"
         aria-label={typeof title === "string" ? title : undefined}
         tabIndex={-1}
-        className={`absolute inset-x-0 bottom-0 mx-auto flex w-full max-w-xl flex-col rounded-t-3xl bg-bg shadow-sheet outline-none ${tall ? "h-[92dvh]" : "max-h-[88dvh]"}`}
+        className={`absolute inset-x-0 bottom-0 mx-auto flex w-full max-w-xl flex-col rounded-t-3xl bg-bg shadow-sheet outline-none [@media(orientation:landscape)_and_(max-height:600px)]:max-w-3xl ${tall ? "h-[92dvh] [@media(max-height:600px)]:h-[calc(100dvh-0.5rem)]" : "max-h-[88dvh] [@media(max-height:600px)]:max-h-[calc(100dvh-0.5rem)]"}`}
         style={{
           transform: visible ? `translateY(${drag}px)` : "translateY(100%)",
           transition: dragging ? "none" : `transform ${ANIM_MS}ms cubic-bezier(.2,.8,.2,1)`,

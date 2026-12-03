@@ -20,10 +20,13 @@ export const DOCK_META: Record<DockTarget, { label: string; Icon: typeof Ticket;
 };
 
 /** Plovoucí spodní lišta – obsah si uživatel volí v Nastavení. */
-export function BottomBar({ items, onOpen }: { items: DockItem[]; onOpen: (s: DockTarget) => void }) {
+export function BottomBar({ items, onOpen, side = false, compact = false }: { items: DockItem[]; onOpen: (s: DockTarget) => void; side?: boolean; compact?: boolean }) {
   const all: DockTarget[] = [...items, "settings"];
   return (
-    <nav className="dock fixed inset-x-0 z-40 mx-auto w-[calc(100%-1.5rem)] max-w-md lg:left-3 lg:right-auto lg:mx-0 lg:w-[calc(min(36rem,46vw)-1.5rem)] lg:max-w-none" aria-label="Rychlé nástroje">
+    <nav
+      className={`dock fixed z-40 ${side ? "left-[calc(env(safe-area-inset-left)+0.75rem)] w-[calc(min(36rem,46vw)-1.5rem)]" : "inset-x-0 mx-auto w-[calc(100%-1.5rem)] max-w-md"}`}
+      aria-label="Rychlé nástroje"
+    >
       <ul className="grid rounded-2xl border border-line/70 bg-card/90 p-1 shadow-dock backdrop-blur-xl" style={{ gridTemplateColumns: `repeat(${all.length}, minmax(0, 1fr))` }}>
         {all.map((id) => {
           const { label, Icon, tint } = DOCK_META[id];
@@ -32,9 +35,10 @@ export function BottomBar({ items, onOpen }: { items: DockItem[]; onOpen: (s: Do
               <button
                 type="button"
                 onClick={() => onOpen(id)}
-                className="flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-semibold text-muted transition active:scale-95 active:bg-card-2"
+                className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-xl font-semibold text-muted transition active:scale-95 active:bg-card-2 ${compact ? "h-11 text-[9px]" : "h-14 text-[10px]"}`}
+                aria-label={label}
               >
-                <Icon className={`h-[22px] w-[22px] ${tint}`} strokeWidth={2} />
+                <Icon className={`${compact ? "h-[18px] w-[18px]" : "h-[22px] w-[22px]"} ${tint}`} strokeWidth={2} />
                 {label}
               </button>
             </li>

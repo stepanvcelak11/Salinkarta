@@ -96,6 +96,8 @@ export interface LiveHandle {
   rideZoom(delta: number): void;
   /** rozhlížení natáčením telefonu (jen pohled řidiče / zevnitř); oprávnění musí vyžádat UI */
   setGyro(on: boolean): void;
+  /** simulátor řidiče: každý snímek dostane dt a živé vozy, vrátí vlastní vůz (null = vypnout) */
+  setSim(step: ((dt: number, frames: MotionFrame[]) => MotionFrame | null) | null): void;
 }
 
 /**
@@ -155,7 +157,8 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   let followMissing = 0;
   let camBearing = 0;
   let rideView: RideView = "third";
-  const OVERLAYS = ["linky-lem", "linky", "linky-cisla", "zastavky", "zastavky-nazvy", "vozy-hl", "jizda", "jizda-halo", "jizda-cislo", "pesky", "ja", "ja-halo"];
+  let simStep: ((dt: number, frames: MotionFrame[]) => MotionFrame | null) | null = null;
+  const OVERLAYS = ["tramvaje", "linky-lem", "linky", "linky-cisla", "zastavky", "zastavky-nazvy", "vozy-hl", "jizda", "jizda-halo", "jizda-cislo", "pesky", "ja", "ja-halo"];
   const hidden: Record<string, string> = {};
   let limits: { pitch: number; zoom: number; fov: number; pad: ReturnType<MlMap["getPadding"]> } | null = null;
   // rozhlížení při jízdě: tažení prstem otáčí pohledem kolem vozu (vztažný bod zůstává ve voze)
@@ -340,6 +343,10 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
       x.lon = p.lon;
       x.bearing = p.bearing;
       x.snapped = true;
+    }
+    if (simStep) {
+      const own = simStep(dt, frames);
+      if (own) frames.push(own);
     }
     if (followId !== null) {
       const f = frames.find((x) => x.id === followId);
@@ -527,6 +534,9 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     pitchOff = 0;
     zoomTarget = null;
     handle.setRideView(rideView);
+  };
+  handle.setSim = (step) => {
+    simStep = step;
   };
   handle.setGyro = (on) => {
     setGyro(on && followId !== null && rideView !== "third");
