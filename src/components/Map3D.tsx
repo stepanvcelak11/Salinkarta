@@ -279,7 +279,10 @@ export function Map3D({ stops, focus, user, className = "h-[68dvh]" }: Props) {
         {riding && (
           <div className="absolute inset-x-2 bottom-2 z-10 flex flex-wrap items-center gap-2 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
             <Video className="h-4 w-4 shrink-0 text-accent" />
-            <span className="min-w-0 flex-1 truncate">Jedeš s vozem linky {riding.line} (č. {riding.id})</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">Jedeš s vozem linky {riding.line} (č. {riding.id})</span>
+              <span className="block text-[10px] font-semibold text-muted">Táhni prstem po mapě – rozhlédneš se</span>
+            </span>
             <RideViewSwitch
               value={rideView}
               onChange={(v) => {

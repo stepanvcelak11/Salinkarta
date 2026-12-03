@@ -153,11 +153,16 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   let rideView: RideView = "third";
   const OVERLAYS = ["linky-lem", "linky", "linky-cisla", "zastavky", "zastavky-nazvy", "vozy-hl", "jizda", "jizda-halo", "jizda-cislo", "pesky", "ja", "ja-halo"];
   const hidden: Record<string, string> = {};
-  let limits: { pitch: number; zoom: number; fov: number } | null = null;
+  let limits: { pitch: number; zoom: number; fov: number; pad: ReturnType<MlMap["getPadding"]> } | null = null;
+  // rozhlížení při jízdě: tažení prstem otáčí pohledem kolem vozu (vztažný bod zůstává ve voze)
+  let yawOff = 0;
+  let pitchOff = 0;
   /** z očí řidiče potřebuje mapa větší sklon a přiblížení než běžně */
   const applyLimits = (close: boolean) => {
     if (close && !limits) {
-      limits = { pitch: map.getMaxPitch(), zoom: map.getMaxZoom(), fov: map.getVerticalFieldOfView() };
+      limits = { pitch: map.getMaxPitch(), zoom: map.getMaxZoom(), fov: map.getVerticalFieldOfView(), pad: map.getPadding() };
+      // odsazení (panel úvodní obrazovky) by posunulo bod, kam se řidič dívá
+      map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
       map.setMaxPitch(85);
       map.setMaxZoom(24);
       // řidič vidí šířeji než mapová kamera (pult i boční okna)
@@ -168,6 +173,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
       limits = null;
       map.setVerticalFieldOfView(l.fov);
       map.setCenterClampedToGround(true);
+      map.setPadding(l.pad);
       map.jumpTo({ zoom: Math.min(map.getZoom(), 18.3), pitch: Math.min(map.getPitch(), 66) });
       map.setMaxPitch(l.pitch);
       map.setMaxZoom(l.zoom);
@@ -177,6 +183,8 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     if (followId === null) return;
     followId = null;
     applyLimits(false);
+    lockHandlers(false);
+    pointers.clear();
     if (rideView !== "third") {
       const v = rideView;
       handle.setRideView("third");
@@ -188,11 +196,57 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     followEnd = undefined;
     cb?.();
   };
-  const onUserMove = (e: { originalEvent?: unknown }) => {
-    if (e.originalEvent) stopFollow();
+  // během jízdy mapa neposouvá ani neotáčí sama – tažení prstem/myší jen rozhlíží kolem vozu;
+  // přiblížení (kolečko, dva prsty) zůstává u pohledu zvenku. Sledování ukončí tlačítko.
+  let handlersSaved: { pan: boolean; rot: boolean; zoom: boolean; touch: boolean } | null = null;
+  const lockHandlers = (lock: boolean, close = false) => {
+    if (lock) {
+      handlersSaved ??= { pan: map.dragPan.isEnabled(), rot: map.dragRotate.isEnabled(), zoom: map.scrollZoom.isEnabled(), touch: map.touchZoomRotate.isEnabled() };
+      map.dragPan.disable();
+      map.dragRotate.disable();
+      map.touchZoomRotate.disableRotation();
+      if (close) {
+        map.scrollZoom.disable();
+        map.touchZoomRotate.disable();
+      } else {
+        if (handlersSaved.zoom) map.scrollZoom.enable();
+        if (handlersSaved.touch) map.touchZoomRotate.enable();
+        map.touchZoomRotate.disableRotation();
+      }
+    } else if (handlersSaved) {
+      const h = handlersSaved;
+      handlersSaved = null;
+      if (h.pan) map.dragPan.enable();
+      if (h.rot) map.dragRotate.enable();
+      if (h.zoom) map.scrollZoom.enable();
+      if (h.touch) {
+        map.touchZoomRotate.enable();
+        map.touchZoomRotate.enableRotation();
+      }
+    }
   };
-  map.on("dragstart", onUserMove);
-  map.on("rotatestart", onUserMove);
+  const el = map.getCanvasContainer();
+  const pointers = new Map<number, { x: number; y: number }>();
+  const onDown = (e: PointerEvent) => {
+    if (followId === null) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  };
+  const onMove = (e: PointerEvent) => {
+    const p = pointers.get(e.pointerId);
+    if (!p || followId === null) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX;
+    p.y = e.clientY;
+    if (pointers.size !== 1) return; // dva prsty = přiblížení, ne rozhlížení
+    // jako by člověk „chytil“ svět: tah doprava = pohled doleva
+    yawOff = (yawOff - dx * 0.3 + 540) % 360 - 180;
+    pitchOff = Math.max(-45, Math.min(25, pitchOff - dy * 0.2));
+  };
+  const onUp = (e: PointerEvent) => pointers.delete(e.pointerId);
+  el.addEventListener("pointerdown", onDown);
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
   const frame = (ts: number) => {
     raf = requestAnimationFrame(frame);
     const live3d = want3d && three && !three.failed();
@@ -243,10 +297,10 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
           // uvnitř: hned za kabinou řidiče, pohled dozadu do vozu na sedící a stojící cestující
           const at = driver ? off(pose.front, -1.45, pose.driverX) : off(pose.front, -2.7, 0.2);
           const alt = pose.z + pose.floor + (driver ? 1.6 : 1.85);
-          const pitch = driver ? 81 : 77;
+          const pitch = Math.max(45, Math.min(85, (driver ? 81 : 77) + pitchOff));
           // výška středu se předává přímo (přichycení středu k terénu je vypnuté), jinak by
           // mapa kameru posunula po paprsku pohledu o rozdíl mezi terénem a vozem
-          const look = driver ? camBearing : (camBearing + 180) % 360;
+          const look = ((driver ? camBearing : camBearing + 180) + yawOff + 360) % 360;
           const h = alt - pose.z;
           const dist = h * Math.tan((pitch * Math.PI) / 180);
           const lr = (look * Math.PI) / 180;
@@ -261,16 +315,18 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
             }
         }
         const ahead = 18; // m před vozem – vůz je ve spodní části obrazu
-        const rad = (camBearing * Math.PI) / 180;
+        const view = (camBearing + yawOff + 360) % 360;
+        const rad = (view * Math.PI) / 180;
         const lat = f.lat + (Math.cos(rad) * ahead) / 111_320;
         const lon = f.lon + (Math.sin(rad) * ahead) / (111_320 * Math.cos((f.lat * Math.PI) / 180));
         const c = map.getCenter();
         const z = map.getZoom(), p = map.getPitch();
+        const wantP = Math.max(20, Math.min(78, 66 + pitchOff));
         if (!pose) map.jumpTo({
           center: k < 1 ? [c.lng + (lon - c.lng) * k, c.lat + (lat - c.lat) * k] : [lon, lat],
-          bearing: camBearing,
+          bearing: view,
           zoom: k < 1 ? z + (18.3 - z) * k * 0.25 : z,
-          pitch: k < 1 ? p + (66 - p) * k * 0.25 : p,
+          pitch: k < 1 ? p + (wantP - p) * k * 0.25 : p + (wantP - p) * Math.min(1, dt * 6),
         });
       }
     }
@@ -327,8 +383,11 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     disposed = true;
     clearTimeout(prefetch);
     clearInterval(jamTimer);
-    map.off("dragstart", onUserMove);
-    map.off("rotatestart", onUserMove);
+    el.removeEventListener("pointerdown", onDown);
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onUp);
+    lockHandlers(false);
     followId = null;
     applyLimits(false);
     unsubscribe();
@@ -374,12 +433,18 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     followStart = performance.now();
     followMissing = 0;
     camBearing = map.getBearing();
+    yawOff = 0;
+    pitchOff = 0;
     handle.setRideView(rideView);
   };
   handle.setRideView = (v) => {
     rideView = v;
     const close = v !== "third" && followId !== null;
     applyLimits(close);
+    if (followId !== null) lockHandlers(true, close);
+    // nový pohled začíná rovně ve směru jízdy
+    yawOff = 0;
+    pitchOff = 0;
     three?.setView(close ? v : "third");
     // z vozu jsou čáry linek a zastávek přes ulici rušivé (nejsou „na světě“) – skrýt
     for (const id of OVERLAYS) {

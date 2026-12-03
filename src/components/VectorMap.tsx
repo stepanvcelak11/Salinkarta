@@ -395,9 +395,13 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
         />
       )}
       {riding !== null && (
-        <div className="absolute inset-x-2 bottom-12 z-10 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
+        // nahoře pod řádkem ovládání – dole by lištu zakryl panel s odjezdy
+        <div className="absolute inset-x-2 top-[calc(max(0.5rem,env(safe-area-inset-top))+2.75rem)] z-20 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl bg-card/95 p-2 pl-3 text-xs font-bold shadow-card">
           <Video className="h-4 w-4 shrink-0 text-accent" />
-          <span className="min-w-0 flex-1 truncate">Jedeš s vozem č. {riding}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">Jedeš s vozem č. {riding}</span>
+            <span className="block text-[10px] font-semibold text-muted">Táhni prstem po mapě – rozhlédneš se</span>
+          </span>
           <RideViewSwitch value={view} onChange={rideView} />
           <button type="button" className="btn-soft min-h-8 px-2.5 text-xs" onClick={() => followRef.current(null)}>
             <X className="h-3.5 w-3.5" /> Vystoupit
