@@ -63,7 +63,7 @@ export interface TrackGraph {
 export const CITY_MAX = 50 / 3.6;
 const LAT_ACC = 1.1;
 
-function curveLimits(xy: XY[], cum: number[]): number[] {
+function curveLimits(xy: XY[], cum: number[], latAcc = LAT_ACC): number[] {
   const n = xy.length;
   const e = { xy, cum, len: cum[n - 1] };
   const out = new Array<number>(n).fill(CITY_MAX);
@@ -76,7 +76,7 @@ function curveLimits(xy: XY[], cum: number[]): number[] {
     const area2 = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
     if (area2 < 1e-3) continue;
     const r = (ab * bc * ca) / (2 * area2);
-    out[i] = Math.max(12 / 3.6, Math.min(CITY_MAX, Math.sqrt(LAT_ACC * r)));
+    out[i] = Math.max(12 / 3.6, Math.min(CITY_MAX, Math.sqrt(latAcc * r)));
   }
   // v okolí bodu platí nejnižší omezení (celý vůz musí obloukem projet)
   const res = out.slice();
@@ -137,29 +137,45 @@ export interface PlatformName {
 }
 
 /** Graf z tvarů úseků; názvy uzlů podle nejbližšího nástupiště (do 60 m). */
-export function buildGraph(pairs: Record<string, [number, number][]>, platforms: PlatformName[] = []): TrackGraph {
+export interface GraphOptions {
+  /** „tram“ = koleje, „road“ = silnice (autobusy, trolejbusy) */
+  kind?: "tram" | "road";
+  /** jen úseky, jejichž oba konce jsou u nástupiště ze seznamu (trolejbus = jen zastávky trolejbusů) */
+  named?: boolean;
+}
+
+export function buildGraph(pairs: Record<string, [number, number][]>, platforms: PlatformName[] = [], opt: GraphOptions = {}): TrackGraph {
+  const kind = opt.kind ?? "tram";
+  // autobus v ostré zatáčce na křižovatce zvládne víc než šalina v oblouku
+  const latAcc = kind === "tram" ? LAT_ACC : 1.6;
   const nodes = new Map<string, SimNode>();
   const edges: Edge[] = [];
   const pxy = platforms.map((p) => ({ name: p.name, xy: toXY(p.lat, p.lon) }));
+  const nameAt = (key: string): string => {
+    const [la, lo] = key.split(",").map(Number);
+    const [x, y] = toXY(la, lo);
+    let name = "", bd = 60;
+    for (const p of pxy) {
+      const d = Math.hypot(p.xy[0] - x, p.xy[1] - y);
+      if (d < bd) (bd = d), (name = p.name);
+    }
+    return name;
+  };
   const node = (key: string): SimNode => {
     let n = nodes.get(key);
     if (!n) {
       const [la, lo] = key.split(",").map(Number);
       const [x, y] = toXY(la, lo);
-      let name = "", bd = 60;
-      for (const p of pxy) {
-        const d = Math.hypot(p.xy[0] - x, p.xy[1] - y);
-        if (d < bd) (bd = d), (name = p.name);
-      }
-      n = { key, x, y, name, out: [], in: [], branches: [], decide: Infinity, prefix: new Map() };
+      n = { key, x, y, name: nameAt(key), out: [], in: [], branches: [], decide: Infinity, prefix: new Map() };
       nodes.set(key, n);
     }
     return n;
   };
   for (const [k, pts] of Object.entries(pairs)) {
-    if (!k.startsWith("tram|") || !pts || pts.length < 2) continue;
+    if (!k.startsWith(`${kind}|`) || !pts || pts.length < 2) continue;
     const [, a, b] = k.split("|");
     if (a === b) continue;
+    if (opt.named && (!nameAt(a) || !nameAt(b))) continue;
     const xy: XY[] = [];
     for (const [la, lo] of pts) {
       const p = toXY(la, lo);
@@ -171,7 +187,7 @@ export function buildGraph(pairs: Record<string, [number, number][]>, platforms:
     for (let i = 1; i < xy.length; i++) cum.push(cum[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
     const len = cum[cum.length - 1];
     if (len < 5) continue;
-    const e: Edge = { id: edges.length, from: a, to: b, xy, cum, len, curve: curveLimits(xy, cum) };
+    const e: Edge = { id: edges.length, from: a, to: b, xy, cum, len, curve: curveLimits(xy, cum, latAcc) };
     edges.push(e);
     node(a).out.push(e);
     node(b).in.push(e);

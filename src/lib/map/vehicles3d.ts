@@ -906,7 +906,8 @@ export function createVehicles3D(map: MlMap, variant: MapVariant): Vehicles3D {
     const obst: Obstacle[] = [];
     for (const o of batch) {
       // do vlastního pruhu / na pravou kolej (v datech jezdí oba směry často po jedné čáře)
-      if (city)
+      // volně řízený autobus ze simulátoru: kde je, tam je (pruh si drží hráč)
+      if (city && !o.frame?.sim?.free)
         o.placed.forEach((p, i) => {
           const want = city!.shift(o.spec.kind === "tram", p.x, p.y, p.rot);
           const cur = o.shift[i] ?? want;

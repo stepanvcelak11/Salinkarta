@@ -16,7 +16,10 @@ export const SIM_ID = 990_001;
 const SWITCH_MAX = 15 / 3.6;
 const VMAX = 65 / 3.6;
 
+export type SimMode = "tram" | "bus" | "trolleybus";
+
 export interface SimVehicle {
+  mode: SimMode;
   /** typ pro 3D model (evidenční číslo z řady daného typu) */
   fleet: number;
   name: string;
@@ -27,12 +30,16 @@ export interface SimVehicle {
 }
 
 export const SIM_VEHICLES: SimVehicle[] = [
-  { fleet: 1923, name: "Škoda 13T „Drak“", length: 31.4, lowFloor: true, acc: 1.3 },
-  { fleet: 1760, name: "Škoda 45T ForCity Smart", length: 31, lowFloor: true, acc: 1.3 },
-  { fleet: 1720, name: "Tatra KT8D5", length: 31.2, lowFloor: true, acc: 1.1 },
-  { fleet: 1050, name: "VarioLF2R.E", length: 23.7, lowFloor: true, acc: 1.2 },
-  { fleet: 1810, name: "Škoda 03T Anitra", length: 20.1, lowFloor: true, acc: 1.2 },
-  { fleet: 1560, name: "Tatra T3", length: 15.2, lowFloor: false, acc: 1.0 },
+  { mode: "tram", fleet: 1923, name: "Škoda 13T „Drak“", length: 31.4, lowFloor: true, acc: 1.3 },
+  { mode: "tram", fleet: 1760, name: "Škoda 45T ForCity Smart", length: 31, lowFloor: true, acc: 1.3 },
+  { mode: "tram", fleet: 1720, name: "Tatra KT8D5", length: 31.2, lowFloor: true, acc: 1.1 },
+  { mode: "tram", fleet: 1050, name: "VarioLF2R.E", length: 23.7, lowFloor: true, acc: 1.2 },
+  { mode: "tram", fleet: 1810, name: "Škoda 03T Anitra", length: 20.1, lowFloor: true, acc: 1.2 },
+  { mode: "tram", fleet: 1560, name: "Tatra T3", length: 15.2, lowFloor: false, acc: 1.0 },
+  { mode: "bus", fleet: 7101, name: "Autobus 12 m", length: 12, lowFloor: true, acc: 1.2 },
+  { mode: "bus", fleet: 2101, name: "Kloubový autobus 18 m", length: 18, lowFloor: true, acc: 1.0 },
+  { mode: "trolleybus", fleet: 3201, name: "Trolejbus 12 m (26Tr)", length: 12, lowFloor: true, acc: 1.3 },
+  { mode: "trolleybus", fleet: 3651, name: "Kloubový trolejbus 18 m (27Tr)", length: 18, lowFloor: true, acc: 1.2 },
 ];
 
 export type SimEventKind = "good" | "bad" | "info";
@@ -67,7 +74,10 @@ export interface SimSnapshot {
   gap: number | null;
   score: number;
   events: SimEvent[];
-  status: "drive" | "derailed" | "terminus";
+  status: "drive" | "derailed" | "terminus" | "dewired" | "offroad";
+  /** jen autobus / trolejbus: natočení volantu (−1…1) a odchylka od osy trasy (m, + vpravo) */
+  steer?: number;
+  offset?: number;
   passengers: number;
   served: number;
   km: number;
