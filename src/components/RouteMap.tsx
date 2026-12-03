@@ -186,6 +186,7 @@ export function RouteMap({ connection, user, target, vehicleId, className = "h-6
               ctxRef.current?.rideView(v);
             }}
             onZoom={(d) => ctxRef.current?.rideZoom(d)}
+            onGyro={(on) => ctxRef.current?.rideGyro(on)}
           />
         )}
       </div>

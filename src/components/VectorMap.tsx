@@ -27,6 +27,8 @@ export interface ReadyCtx {
   rideView: (v: RideView) => void;
   /** přiblížení pohledu zvenku při jízdě */
   rideZoom: (d: number) => void;
+  /** rozhlížení natáčením telefonu */
+  rideGyro: (on: boolean) => void;
 }
 
 /** Bod na mapě (WC, pítko, parkoviště, vlastní místo…). */
@@ -223,7 +225,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
             map.on("mouseenter", "vozy", () => map && (map.getCanvas().style.cursor = "pointer"));
             map.on("mouseleave", "vozy", () => map && (map.getCanvas().style.cursor = ""));
           }
-          cleanupReady = onReadyRef.current?.({ map, lib, variant, set3d: (on, view) => set3dRef.current(on, view), follow: (id, onEnd) => followRef.current(id, onEnd), rideView: (v) => rideViewRef.current(v), rideZoom: (d) => liveHandleRef.current?.rideZoom(d) });
+          cleanupReady = onReadyRef.current?.({ map, lib, variant, set3d: (on, view) => set3dRef.current(on, view), follow: (id, onEnd) => followRef.current(id, onEnd), rideView: (v) => rideViewRef.current(v), rideZoom: (d) => liveHandleRef.current?.rideZoom(d), rideGyro: (on) => liveHandleRef.current?.setGyro(on) });
           setLoading(false);
           setReady(true);
         });
@@ -404,7 +406,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
             <span className="block truncate">Jedeš s vozem č. {riding}</span>
             <span className="block text-[10px] font-semibold text-muted">Táhni prstem po mapě – rozhlédneš se</span>
           </span>
-          <RideViewSwitch value={view} onChange={rideView} onZoom={(d) => liveHandleRef.current?.rideZoom(d)} />
+          <RideViewSwitch value={view} onChange={rideView} onZoom={(d) => liveHandleRef.current?.rideZoom(d)} onGyro={(on) => liveHandleRef.current?.setGyro(on)} />
           <button type="button" className="btn-soft min-h-8 px-2.5 text-xs" onClick={() => followRef.current(null)}>
             <X className="h-3.5 w-3.5" /> Vystoupit
           </button>

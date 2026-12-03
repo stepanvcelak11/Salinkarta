@@ -94,6 +94,8 @@ export interface LiveHandle {
   setRideView(v: RideView): void;
   /** přiblížení / oddálení pohledu zvenku při jízdě (+1 / −1) */
   rideZoom(delta: number): void;
+  /** rozhlížení natáčením telefonu (jen pohled řidiče / zevnitř); oprávnění musí vyžádat UI */
+  setGyro(on: boolean): void;
 }
 
 /**
@@ -159,6 +161,35 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
   // rozhlížení při jízdě: tažení prstem otáčí pohledem kolem vozu (vztažný bod zůstává ve voze)
   let yawOff = 0;
   let zoomTarget: number | null = null;
+  // natočení telefonu: směr pohledu (° od severu) a výška nad obzorem; při zapnutí se vynuluje
+  const gyro = { on: false, yaw0: null as number | null, yaw: 0, elev: 0, sYaw: 0, sElev: 0, got: false };
+  const onOrient = (e: DeviceOrientationEvent) => {
+    if (e.alpha === null || e.beta === null || e.gamma === null) return;
+    const r = Math.PI / 180;
+    const sA = Math.sin(e.alpha * r), cA = Math.cos(e.alpha * r);
+    const sB = Math.sin(e.beta * r), cB = Math.cos(e.beta * r);
+    const sG = Math.sin(e.gamma * r), cG = Math.cos(e.gamma * r);
+    // směr, kterým se „díváš skrz telefon“ (záporná osa z zařízení) v souřadnicích východ/sever/nahoru
+    const fx = -(cG * sA * sB + cA * sG), fy = -(sA * sG - cA * cG * sB), fz = -cB * cG;
+    const yaw = (Math.atan2(fx, fy) / r + 360) % 360;
+    const elev = Math.asin(Math.max(-1, Math.min(1, fz))) / r;
+    if (gyro.yaw0 === null) {
+      gyro.yaw0 = yaw;
+      gyro.sYaw = 0;
+      gyro.sElev = elev;
+    }
+    gyro.yaw = ((yaw - gyro.yaw0 + 540) % 360) - 180;
+    gyro.elev = elev;
+    gyro.got = true;
+  };
+  const setGyro = (on: boolean) => {
+    if (on === gyro.on) return;
+    gyro.on = on;
+    gyro.yaw0 = null;
+    gyro.got = false;
+    if (on) window.addEventListener("deviceorientation", onOrient);
+    else window.removeEventListener("deviceorientation", onOrient);
+  };
   let pitchOff = 0;
   /** z očí řidiče potřebuje mapa větší sklon a přiblížení než běžně */
   const applyLimits = (close: boolean) => {
@@ -166,7 +197,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
       limits = { pitch: map.getMaxPitch(), zoom: map.getMaxZoom(), fov: map.getVerticalFieldOfView(), pad: map.getPadding() };
       // odsazení (panel úvodní obrazovky) by posunulo bod, kam se řidič dívá
       map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-      map.setMaxPitch(85);
+      map.setMaxPitch(110);
       map.setMaxZoom(24);
       // řidič vidí šířeji než mapová kamera (pult i boční okna)
       map.setVerticalFieldOfView(64);
@@ -187,6 +218,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     followId = null;
     applyLimits(false);
     lockHandlers(false);
+    setGyro(false);
     pointers.clear();
     if (rideView !== "third") {
       const v = rideView;
@@ -304,19 +336,30 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
           // uvnitř: hned za kabinou řidiče, pohled dozadu do vozu na sedící a stojící cestující
           const at = driver ? off(pose.front, -1.45, pose.driverX) : off(pose.front, -2.7, 0.2);
           const alt = pose.z + pose.floor + (driver ? 1.6 : 1.85);
-          const pitch = Math.max(45, Math.min(85, (driver ? 81 : 77) + pitchOff));
+          // telefon: plynulé dotahování (senzor trochu šumí)
+          let gYaw = 0;
+          let pitchBase = driver ? 81 : 77;
+          if (gyro.on && gyro.got) {
+            const d = ((gyro.yaw - gyro.sYaw + 540) % 360) - 180;
+            gyro.sYaw += d * Math.min(1, dt * 12);
+            gyro.sElev += (gyro.elev - gyro.sElev) * Math.min(1, dt * 12);
+            gYaw = gyro.sYaw;
+            // sklon mapy 90° = pohled k obzoru
+            pitchBase = 90 + gyro.sElev;
+          }
+          const pitch = Math.max(45, Math.min(gyro.on ? 110 : 85, pitchBase + pitchOff));
           // výška středu se předává přímo (přichycení středu k terénu je vypnuté), jinak by
           // mapa kameru posunula po paprsku pohledu o rozdíl mezi terénem a vozem
-          const look = ((driver ? camBearing : camBearing + 180) + yawOff + 360) % 360;
-          const h = alt - pose.z;
-          const dist = h * Math.tan((pitch * Math.PI) / 180);
-          const lr = (look * Math.PI) / 180;
-          const to: [number, number] = [at[0] + (Math.sin(lr) * dist) / (111_320 * cosLat), at[1] + (Math.cos(lr) * dist) / 111_320];
+          const look = ((driver ? camBearing : camBearing + 180) + yawOff + gYaw + 720) % 360;
+          // bod, kam se díváš: 12 m po směru pohledu (i nad obzor – sklon nad 90°)
+          const pr = (pitch * Math.PI) / 180, lr = (look * Math.PI) / 180;
+          const horiz = 12 * Math.sin(pr), altTo = alt - 12 * Math.cos(pr);
+          const to: [number, number] = [at[0] + (Math.sin(lr) * horiz) / (111_320 * cosLat), at[1] + (Math.cos(lr) * horiz) / 111_320];
           // terén pod vozem ještě není načtený (výška 0) – snímek přeskoč
           if (!(map.getTerrain() && pose.z === 0))
             try {
-              const o = map.calculateCameraOptionsFromTo({ lng: at[0], lat: at[1] } as LngLat, alt, { lng: to[0], lat: to[1] } as LngLat, pose.z);
-              map.jumpTo({ center: o.center, zoom: o.zoom, bearing: o.bearing, pitch: o.pitch, elevation: pose.z });
+              const o = map.calculateCameraOptionsFromTo({ lng: at[0], lat: at[1] } as LngLat, alt, { lng: to[0], lat: to[1] } as LngLat, altTo);
+              map.jumpTo({ center: o.center, zoom: o.zoom, bearing: o.bearing, pitch: o.pitch, elevation: altTo });
             } catch {
               /* mimo platný rozsah – snímek přeskoč */
             }
@@ -391,6 +434,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     clearTimeout(prefetch);
     clearInterval(jamTimer);
     map.off("zoomstart", onZoomStart);
+    setGyro(false);
     el.removeEventListener("pointerdown", onDown);
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
@@ -446,6 +490,11 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     zoomTarget = null;
     handle.setRideView(rideView);
   };
+  handle.setGyro = (on) => {
+    setGyro(on && followId !== null && rideView !== "third");
+    yawOff = 0;
+    pitchOff = 0;
+  };
   handle.rideZoom = (d) => {
     if (followId === null || rideView !== "third") return;
     zoomTarget = Math.max(15.5, Math.min(map.getMaxZoom(), (zoomTarget ?? map.getZoom()) + d));
@@ -455,6 +504,7 @@ export function attachLiveVehicles(map: MlMap, opts: LiveLayerOptions = {}): Liv
     const close = v !== "third" && followId !== null;
     applyLimits(close);
     if (followId !== null) lockHandlers(true, close);
+    if (!close) setGyro(false);
     // nový pohled začíná rovně ve směru jízdy
     yawOff = 0;
     pitchOff = 0;
