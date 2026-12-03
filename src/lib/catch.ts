@@ -40,3 +40,12 @@ export const catchable = (v: CatchVerdict) => v.status !== "missed";
 export function legDelay(leg: { delayMin: number | null; vehicle?: { delayMin: number } | null }): number | null {
   return leg.vehicle ? leg.vehicle.delayMin : leg.delayMin;
 }
+
+/**
+ * Zpoždění, se kterým se smí počítat při „kdy vyrazit“: jen hlášené zpoždění přímo mého vozu
+ * a o minutu menší (vůz ho může dohnat). Odhad z ostatních vozů linky se nepočítá – kdyby
+ * nesedělo, ujelo by ti to.
+ */
+export function leaveDelay(leg: { delayMin: number | null; vehicle?: { delayMin: number } | null }): number {
+  return leg.vehicle ? Math.max(0, leg.vehicle.delayMin - 1) : 0;
+}

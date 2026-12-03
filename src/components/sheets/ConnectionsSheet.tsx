@@ -6,7 +6,7 @@ import { useMapPrefs } from "../MapPrefs";
 import { useApi } from "@/hooks/useApi";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { formatClock } from "@/lib/time";
-import { catchable, catchVerdict, legDelay, shownWalkMinutes } from "@/lib/catch";
+import { catchable, catchVerdict, leaveDelay, shownWalkMinutes } from "@/lib/catch";
 import type { Destination } from "@/lib/settings";
 import type { Connection, ConnectionsResponse, LatLon, Stop, Weather } from "@/lib/types";
 import type { SheltersResponse } from "@/app/api/shelters/route";
@@ -136,7 +136,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           const walkTotal = Math.ceil(walkMinutes(haversine(user, destination), walkSpeedKmh, detour) + exitBufferMin);
           if (walkTotal > 45) return null;
           const walkArrival = now + walkTotal * 60_000;
-          const reachable = data.connections.filter((c) => catchable(catchVerdict(c.legs[0].departure, legDelay(c.legs[0]), c.originWalkMin !== undefined ? c.originWalkMin + exitBufferMin : walkMin, now)));
+          const reachable = data.connections.filter((c) => catchable(catchVerdict(c.legs[0].departure, leaveDelay(c.legs[0]), c.originWalkMin !== undefined ? c.originWalkMin + exitBufferMin : walkMin, now)));
           const bestArrival = reachable.length ? Math.min(...reachable.map((c) => c.arrival)) : Infinity;
           const faster = walkArrival <= bestArrival;
           return (
@@ -156,7 +156,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
         {data && (() => {
           // co už nestihneš, jde na konec (ztlumeně) – nahoře má být spoj, na který opravdu jdeš
           const walkFor = (c: (typeof data.connections)[number]) => (c.originWalkMin !== undefined ? c.originWalkMin + exitBufferMin : walkMin);
-          const ok = (c: (typeof data.connections)[number]) => catchable(catchVerdict(c.legs[0].departure, legDelay(c.legs[0]), walkFor(c), now));
+          const ok = (c: (typeof data.connections)[number]) => catchable(catchVerdict(c.legs[0].departure, leaveDelay(c.legs[0]), walkFor(c), now));
           let live = data.connections.filter(ok);
           const gone = data.connections.filter((c) => !ok(c));
           const best = live.length > 1 ? Math.min(...live.map((x) => x.arrival)) : null;

@@ -48,6 +48,23 @@ describe("probíhající cesta", () => {
     if (st.phase.kind === "go") expect(Math.round(st.phase.leaveInMin)).toBe(5);
   });
 
+  it("spoj za hodinu: dnešní zpoždění ostatních vozů linky neodkládá odchod", () => {
+    const far = leg("12", ["A", "B", "C", "D"], T0 + 76 * min);
+    const t = newTrip({ ...conn, legs: [far], departure: far.departure }, null, 10);
+    // vůz linky 12 jinde na trati se zpožděním 6 min (lastU mimo můj úsek)
+    const st = tripState(t, [veh(1902, "12", 10, 6)], uName, T0, null);
+    expect(st.legs[0].delayMin).toBe(0);
+    if (st.phase.kind === "go") expect(Math.round(st.phase.leaveInMin)).toBe(66);
+  });
+
+  it("zpoždění blízkého spoje z ostatních vozů: ukáže se, ale odchod se podle něj neodkládá", () => {
+    const near = leg("12", ["A", "B", "C", "D"], T0 + 15 * min);
+    const t = newTrip({ ...conn, legs: [near], departure: near.departure }, null, 10);
+    const st = tripState(t, [veh(1902, "12", 10, 6)], uName, T0, null);
+    expect(st.legs[0]).toMatchObject({ delayMin: 6, delaySrc: "line" });
+    if (st.phase.kind === "go") expect(Math.round(st.phase.leaveInMin)).toBe(5);
+  });
+
   it("ve voze: počítá zastávky do výstupu a pozná vůz podle jízdního řádu", () => {
     const t = newTrip(conn, null, 5);
     // vůz linky 12 projel B, podle řádu má v T0+13 min za sebou A a B

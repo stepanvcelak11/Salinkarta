@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { observeLeg } from "@/lib/delays";
 import { ChevronRight, Footprints, Pencil, Sparkles } from "lucide-react";
 import { useApi } from "@/hooks/useApi";
-import { catchable, catchVerdict, legDelay } from "@/lib/catch";
+import { catchable, catchVerdict, leaveDelay, legDelay } from "@/lib/catch";
 import type { Destination, DestinationIcon as IconName } from "@/lib/settings";
 import { formatIn } from "@/lib/time";
 import type { TravelStyle } from "@/lib/travelStyle";
@@ -57,10 +57,10 @@ function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour, style }: Omi
     );
   }
   // první spoj, který se ještě dá stihnout
-  const next = data.connections.find((c) => catchable(catchVerdict(c.legs[0].departure, legDelay(c.legs[0]), walkMin, now))) ?? null;
+  const next = data.connections.find((c) => catchable(catchVerdict(c.legs[0].departure, leaveDelay(c.legs[0]), walkMin, now))) ?? null;
   if (!next) return <span className="text-xs text-muted">{data.connections.length ? "nejbližší spoje nestihneš" : "teď nic nejede"}</span>;
   const leg = next.legs[0];
-  const v = catchVerdict(leg.departure, legDelay(leg), walkMin, now);
+  const v = catchVerdict(leg.departure, leaveDelay(leg), walkMin, now);
   // stejně jako v kartě spoje: odjezd včetně zpoždění
   const minutes = (leg.departure + Math.max(0, legDelay(leg) ?? 0) * 60_000 - now) / 60_000;
   return (

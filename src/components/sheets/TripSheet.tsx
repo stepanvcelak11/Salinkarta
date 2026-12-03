@@ -32,11 +32,14 @@ export function phaseText(trip: ActiveTrip, st: TripState | null): { title: stri
   const plat = (i: number) => (legs[i].fromPlatform?.code ? `, nást. ${legs[i].fromPlatform!.code}` : "");
   if (ph.kind === "go") {
     const l = legs[0];
-    const late = st.legs[0].delayMin ? ` (+${st.legs[0].delayMin} min)` : "";
+    const dl = Math.max(0, st.legs[0].delayMin ?? 0);
+    const late = dl ? ` (zpoždění +${dl} min)` : "";
+    // čas, se kterým opravdu počítáme: skutečný odjezd se zpožděním, jízdní řád v závorce
+    const when = dl ? `${formatClock(l.departure + dl * 60_000)} (jízdní řád ${formatClock(l.departure)})` : formatClock(l.departure);
     if (ph.atStop) return { title: `${VEH[l.mode]} ${l.line} stojí na zastávce – nastup!`, sub: `${l.fromStopName}${plat(0)} · směr ${l.headsign}${late}`, tone: "warn" };
     if (ph.depInMin < -0.5) return { title: "Vůz už odjel?", sub: `${l.line} měl odjet v ${formatClock(l.departure)}${late}. Jestli sedíš ve voze, klepni na „Už jedu“.`, tone: "warn" };
     if (ph.leaveInMin <= 0) return { title: "Vyraz teď!", sub: `${VEH[l.mode]} ${l.line} odjíždí ${inMin(ph.depInMin)} z ${l.fromStopName}${plat(0)}${late}`, tone: ph.leaveInMin < -1 ? "alert" : "warn" };
-    return { title: `Vyraz ${inMin(ph.leaveInMin)}`, sub: `${VEH[l.mode]} ${l.line} v ${formatClock(l.departure)}${late} z ${l.fromStopName}${plat(0)}`, tone: "ok" };
+    return { title: `Vyraz ${inMin(ph.leaveInMin)}`, sub: `${VEH[l.mode]} ${l.line} v ${when} z ${l.fromStopName}${plat(0)}`, tone: "ok" };
   }
   if (ph.kind === "wait") {
     const l = legs[ph.leg];

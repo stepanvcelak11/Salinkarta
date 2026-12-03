@@ -15,6 +15,8 @@ export interface LegLive {
   passed: number | null;
   /** zastávek do výstupu (0 = právě na výstupní), null = nevíme */
   toAlight: number | null;
+  /** odkud zpoždění je: přímo z mého vozu / odhad z ostatních vozů linky / z jízdního řádu (API) */
+  delaySrc: "vehicle" | "line" | "timetable";
 }
 
 export type Phase =
@@ -103,7 +105,10 @@ export function tripState(trip: ActiveTrip, vehicles: StreamVehicle[], uName: Ma
   const legs: LegLive[] = c.legs.map((leg, i) => {
     const v = matchLeg(leg, trip.vehicleIds[i] ?? null, vehicles, byId, uName, now, user);
     if (v && learned[i] === null) learned[i] = v.id;
-    const delayMin = v ? v.delayMin : (lineDelay(leg, vehicles, uName) ?? leg.delayMin);
+    // zpoždění ostatních vozů linky platí jen pro spoj, který jede brzy (za hodinu může být úplně jinak)
+    const lineD = !v && leg.departure - now < 20 * 60_000 ? lineDelay(leg, vehicles, uName) : null;
+    const delayMin = v ? v.delayMin : (lineD ?? leg.delayMin);
+    const delaySrc: LegLive["delaySrc"] = v ? "vehicle" : lineD !== null ? "line" : "timetable";
     let passed: number | null = null;
     if (v) {
       const idx = pathIndexOf(leg, v.lastU !== null ? uName.get(v.lastU) : undefined);
@@ -112,7 +117,7 @@ export function tripState(trip: ActiveTrip, vehicles: StreamVehicle[], uName: Ma
     }
     const last = (leg.path?.length ?? 0) - 1;
     const toAlight = passed !== null && passed >= 0 && last > 0 ? Math.max(0, last - passed) : null;
-    return { vehicle: v, delayMin, passed, toAlight };
+    return { vehicle: v, delayMin, passed, toAlight, delaySrc };
   });
 
   const d = (i: number) => Math.max(0, legs[i].delayMin ?? 0) * 60_000;
@@ -141,7 +146,12 @@ export function tripState(trip: ActiveTrip, vehicles: StreamVehicle[], uName: Ma
     const rolling = trip.boarded.includes(k) || (L.passed !== null && L.passed >= 1) || withMe || (L.passed === null && depAt(k) <= now);
     if (rolling) phase = { kind: "ride", leg: k, toAlight: L.toAlight, arrInMin: min(arrAt(k)) };
     // stejné zaokrouhlení jako „Stíhám to?“ na kartě spoje (ať si čísla neodporují)
-    else if (k === 0) phase = { kind: "go", leg: 0, depInMin: min(depAt(0)), leaveInMin: shownMinutes(min(depAt(0))) - shownWalkMinutes(trip.walkMin), atStop };
+    // kdy vyrazit: na zpoždění spoléhat opatrně – vůz ho může dohnat. Počítá se jen zpoždění
+    // přímo mého vozu a o minutu menší; odhad z ostatních vozů linky se nepočítá vůbec.
+    else if (k === 0) {
+      const safe = legs[0].delaySrc === "vehicle" ? Math.max(0, (legs[0].delayMin ?? 0) - 1) * 60_000 : 0;
+      phase = { kind: "go", leg: 0, depInMin: min(depAt(0)), leaveInMin: shownMinutes(min(c.legs[0].departure + safe)) - shownWalkMinutes(trip.walkMin), atStop };
+    }
     else phase = { kind: "wait", leg: k, depInMin: min(depAt(k)), atStop };
   }
 
