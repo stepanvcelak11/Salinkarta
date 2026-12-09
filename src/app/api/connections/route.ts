@@ -12,8 +12,13 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const q = parseQuery(req.url, connectionsQuery);
   if (!q.ok) return q.res;
+  const realNow = Date.now();
+  // „teď“ poslané jako čas (±1,5 min) = hledání teď, i se spoji, co odjely před chvílí a vůz ještě stojí
+  if (q.data.at !== undefined && Math.abs(q.data.at - realNow) <= 90_000 && !q.data.arriveBy) q.data.at = undefined;
   const { at } = q.data;
-  const nowMs = at ?? Date.now();
+  const nowMs = at ?? realNow;
+  /** odjezd v nejbližší hodině (třeba až dojdeš na zastávku) – živá data se ještě hodí */
+  const liveOk = at === undefined || (at >= realNow - 5 * 60_000 && at <= realNow + 60 * 60_000);
   const { index, refresh } = await getNetwork();
   if (refresh) after(() => refresh);
   const base = runConnections(index, q.data, nowMs);
@@ -24,16 +29,16 @@ export async function GET(req: Request) {
   const { connections } = base;
 
   // živé polohy vozů: konkrétní vůz pro úsek (zpoždění + kde teď je), jinak medián linky
-  const live = at ? null : await withTimeout(getVehicles(), 1500, null);
+  const live = liveOk ? await withTimeout(getVehicles(), 1500, null) : null;
   // sběr poloh běží na pozadí – ať ho platforma po odeslání odpovědi neuspí
-  if (!at) after(() => getVehicles(13_000));
+  if (liveOk) after(() => getVehicles(13_000));
   const delays = live ? lineDelays(index, live.vehicles) : null;
   for (const c of connections) {
     for (const leg of c.legs) {
-      const soon = leg.departure - nowMs < 40 * 60_000;
-      const v = live && soon ? matchVehicle(index, leg, live.vehicles, nowMs) : null;
+      const soon = leg.departure - realNow < 40 * 60_000;
+      const v = live && soon ? matchVehicle(index, leg, live.vehicles, realNow) : null;
       leg.vehicle = v;
-      leg.delayMin = v ? v.delayMin : delayFor(delays, leg.line, leg.headsign, leg.departure, nowMs);
+      leg.delayMin = v ? v.delayMin : delayFor(delays, leg.line, leg.headsign, leg.departure, realNow);
     }
     const lastDelay = c.legs[c.legs.length - 1].delayMin ?? 0;
     c.arrival += lastDelay * 60_000;

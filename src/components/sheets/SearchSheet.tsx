@@ -163,7 +163,8 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
         // „být tam do“: server hledá nejpozdější spoje, které dorazí včas
         params.set("arriveBy", String(Math.round(fromMs)));
         params.set("at", String(Math.max(Date.now(), Date.now() + originWalk * 60_000)));
-      } else params.set("at", String(Math.round(fromMs + (append ? 0 : originWalk * 60_000))));
+      } else if (when !== "now" || append || originWalk > 0) params.set("at", String(Math.round(fromMs + (append ? 0 : originWalk * 60_000))));
+      // „teď“ ze zastávky bez času: server přidá živé polohy a spoje, které ještě stojí na zastávce
       if (from && !from.stopId && originWalk > 0) {
         params.set("fromLat", from.lat.toFixed(5));
         params.set("fromLon", from.lon.toFixed(5));

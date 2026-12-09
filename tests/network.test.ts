@@ -199,3 +199,52 @@ describe("vylepšené hledání", () => {
     expect(leg.path![leg.path!.length - 1].time).toBe(leg.arrival);
   });
 });
+
+describe("přesné hledání (RAPTOR)", () => {
+  // malá síť: zastávky ~2 km od sebe, ať se nepropojí pěšky
+  const st = (id: string, i: number) => ({ id, name: id, lat: 49.1 + i * 0.02, lon: 16.5, modes: ["tram" as const], lines: [] });
+  const stops = ["A", "B", "C", "D", "T", "X"].map(st);
+  const pat = (id: string, line: string, seq: number[], offsets: number[], times: number[]) => ({
+    id,
+    line,
+    mode: "tram" as const,
+    night: false,
+    headsign: stops[seq[seq.length - 1]].name,
+    stops: seq,
+    offsets,
+    platforms: seq.map(() => -1),
+    times: { wd: times, sat: times, sun: times },
+  });
+  const data = {
+    source: "fallback" as const,
+    generatedAt: "2026-12-01T00:00:00Z",
+    origin: "test",
+    stops,
+    platforms: [],
+    patterns: [
+      pat("1", "1", [0, 1], [0, 5], [480]),
+      pat("2", "2", [1, 2], [0, 5], [487]),
+      pat("3", "3", [2, 3], [0, 5], [494]),
+      pat("4", "4", [3, 4], [0, 5], [501]),
+      // pomalý přímý spoj
+      pat("9", "9", [0, 5, 4], [0, 40, 80], [481]),
+    ],
+  };
+  const net = indexNetwork(data as never);
+  // středa 2. 12. 2026, časy jízdního řádu jsou v minutách od pražské půlnoci
+  const base = pragueMidnight(wedMorning);
+
+  it("najde cestu se třemi přestupy, když je výrazně rychlejší", () => {
+    const res = findConnections(net, "A", stops[4], { ...DEFAULT_ROUTE_OPTIONS, nowMs: base + 470 * 60_000, targetRadiusM: 100, transferMin: 1, transferPenaltyMin: 3 });
+    const fastest = res.reduce((a, b) => (a.arrival <= b.arrival ? a : b));
+    expect(fastest.legs.map((l) => l.line)).toEqual(["1", "2", "3", "4"]);
+    expect(fastest.arrival).toBe(base + 506 * 60_000);
+    expect(res.every((c) => c.departure >= base + 470 * 60_000)).toBe(true);
+  });
+
+  it("bez přestupů najde jen přímý spoj", () => {
+    const res = findConnections(net, "A", stops[4], { ...DEFAULT_ROUTE_OPTIONS, nowMs: base + 470 * 60_000, targetRadiusM: 100, maxTransfers: 1, maxSpreadMin: 500 });
+    expect(res.every((c) => c.transfers <= 1)).toBe(true);
+    expect(res.some((c) => c.legs[0].line === "9")).toBe(true);
+  });
+});

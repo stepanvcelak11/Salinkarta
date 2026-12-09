@@ -118,7 +118,7 @@ export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: 
     for (const { s, d } of alts) {
       const walk = Math.ceil(walkMinutes(d, speed, detour));
       // na vedlejší zastávku jdeš déle než na vybranou – spoj musí odjet až po příchodu
-      const found = findConnections(index, s.id, target, { ...routeOptions, limit: 2, fromMs: nowMs + (walk - originWalk) * 60_000 });
+      const found = findConnections(index, s.id, target, { ...routeOptions, limit: 2, departuresPerPattern: 2, maxTransfers: 2, fromMs: nowMs + (walk - originWalk) * 60_000 });
       for (const c of found) {
         if (c.arrival <= bestMain - 3 * 60_000 && (!bestAlt || c.arrival < bestAlt.arrival)) bestAlt = { ...c, originWalkMin: walk };
       }
