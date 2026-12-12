@@ -165,12 +165,15 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
         params.set("at", String(Math.max(Date.now(), Date.now() + originWalk * 60_000)));
       } else if (when !== "now" || append || originWalk > 0) params.set("at", String(Math.round(fromMs + (append ? 0 : originWalk * 60_000))));
       // „teď“ ze zastávky bez času: server přidá živé polohy a spoje, které ještě stojí na zastávce
-      if (from && !from.stopId && originWalk > 0) {
-        params.set("fromLat", from.lat.toFixed(5));
-        params.set("fromLon", from.lon.toFixed(5));
-        params.set("originWalk", String(originWalk));
+      // vždy i okolní zastávky (start i cíl): klepnutí přímo na zastávku i kousek vedle ní pak
+      // dá stejné spoje – vybraná zastávka má jen nulovou chůzi, ostatní svou docházku
+      // „odkud“ doplněné z GPS: okolní zastávky se měří od tebe, ne od středu zastávky
+      const fromPoint = !fromManual && position && from?.stopId && from.stopId === currentStop?.id ? position : from;
+      if (fromPoint) {
+        params.set("fromLat", fromPoint.lat.toFixed(5));
+        params.set("fromLon", fromPoint.lon.toFixed(5));
+        if (originWalk > 0) params.set("originWalk", String(originWalk));
       }
-      if (to.stopId) params.set("toStops", to.stopId);
       const { body, ok, offline: off } = await fetchApi<ConnectionsResponse & { error?: string }>(`/api/connections?${params}`);
       if (!ok) throw new Error(body.error ?? "Hledání selhalo.");
       setOfflineRes(off);

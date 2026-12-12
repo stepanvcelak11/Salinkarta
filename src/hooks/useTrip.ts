@@ -24,6 +24,10 @@ export interface WalkPrefs {
   walkSpeedKmh: number;
   detour: number;
   exitBufferMin: number;
+  /** uvnitř budovy (obrysy domů z mapy), null = nevím */
+  indoors?: boolean | null;
+  /** uvnitř u svého místa (domov, práce) – zastávka pod okny ještě není „jsem na zastávce“ */
+  atOwnPlace?: boolean;
 }
 
 /** Chůze na nástupní zastávku teď: z GPS polohy (+ rezerva z budovy), jinak co bylo při spuštění. */
@@ -35,8 +39,12 @@ function liveWalk(t: ActiveTrip, user: LatLon | null, w: WalkPrefs): { min: numb
   const d = haversine(user, board);
   // u zastávky už jsi (rezerva z budovy už neplatí) – nástupiště i střed zastávky, GPS kolísá
   const st = l.path?.[0];
-  if (d < 45 || (st && haversine(user, st) < AT_STOP_M)) return { min: 0, fromGps: true };
-  return { min: walkMinutes(d, w.walkSpeedKmh, w.detour) + w.exitBufferMin, fromGps: true };
+  const near = d < 45 || (st && haversine(user, st) < AT_STOP_M);
+  // uvnitř domu kousek od zastávky (ne doma): uvnitř stát nemůžeš → čekáš na zastávce
+  const indoorsSnap = w.indoors === true && !w.atOwnPlace && d < 80;
+  if ((near && !w.atOwnPlace) || indoorsSnap) return { min: 0, fromGps: true };
+  // venku na chodníku rezerva na cestu z budovy neplatí
+  return { min: walkMinutes(d, w.walkSpeedKmh, w.detour) + (w.indoors === false ? 0 : w.exitBufferMin), fromGps: true };
 }
 
 export function useTrip(stops: Stop[], user: LatLon | null, alerts: Settings["alerts"], walk: WalkPrefs) {

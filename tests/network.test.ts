@@ -248,3 +248,28 @@ describe("přesné hledání (RAPTOR)", () => {
     expect(res.some((c) => c.legs[0].line === "9")).toBe(true);
   });
 });
+
+describe("start z více zastávek", () => {
+  const st = (id: string, i: number) => ({ id, name: id, lat: 49.1 + i * 0.02, lon: 16.5, modes: ["tram" as const], lines: [] });
+  const stops = ["A", "B", "T"].map(st);
+  const pat = (id: string, seq: number[], offsets: number[], times: number[]) => ({
+    id, line: id, mode: "tram" as const, night: false, headsign: "T", stops: seq, offsets, platforms: seq.map(() => -1), times: { wd: times, sat: times, sun: times },
+  });
+  // z A pomalá linka, z vedlejší B rychlá
+  const net = indexNetwork({ source: "fallback", generatedAt: "", origin: "t", stops, platforms: [], patterns: [pat("1", [0, 2], [0, 40], [480]), pat("2", [1, 2], [0, 10], [485])] } as never);
+  const base = pragueMidnight(wedMorning);
+  const opts = { ...DEFAULT_ROUTE_OPTIONS, nowMs: base + 470 * 60_000, targetRadiusM: 100 };
+
+  it("vybere rychlejší spoj z vedlejší zastávky a označí chůzi na ni", () => {
+    const res = findConnections(net, "A", stops[2], { ...opts, extraOrigins: [{ id: "B", fromMs: opts.nowMs + 4 * 60_000, walkMin: 4, shiftMin: 4 }] });
+    expect(res[0].legs[0].fromStopId).toBe("B");
+    expect(res[0].originWalkMin).toBe(4);
+    // pomalý spoj z A (vyrazit v 8:00, v cíli 8:40) je horší než B (vyrazit v 8:01, v cíli 8:15)
+    expect(res.some((c) => c.legs[0].fromStopId === "A")).toBe(false);
+  });
+
+  it("na vedlejší zastávku nestihneš dojít → jen hlavní", () => {
+    const res = findConnections(net, "A", stops[2], { ...opts, extraOrigins: [{ id: "B", fromMs: base + 486 * 60_000, walkMin: 16, shiftMin: 16 }] });
+    expect(res.every((c) => c.legs[0].fromStopId === "A")).toBe(true);
+  });
+});

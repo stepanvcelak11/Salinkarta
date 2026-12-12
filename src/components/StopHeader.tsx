@@ -2,7 +2,7 @@
 
 import { Box, ChevronDown, Clock3, Crosshair, Footprints, LocateFixed, MapPin, RotateCcw } from "lucide-react";
 import { useState } from "react";
-import { shownWalkMinutes, AT_STOP_M } from "@/lib/catch";
+import { shownWalkMinutes } from "@/lib/catch";
 import { formatDistance } from "@/lib/geo";
 import type { RankedStop } from "@/lib/scoring";
 import type { Mode } from "@/lib/types";
@@ -16,6 +16,8 @@ interface Props {
   /** pravděpodobnost, že stojíš přímo u této zastávky (z polohy a její střední chyby) */
   atStopP?: number | null;
   hasPosition: boolean;
+  /** stojíš na vybrané zastávce (podle GPS a obrysů domů) */
+  here?: boolean;
   locationLabel: string;
   locationProblem: boolean;
   loading: boolean;
@@ -35,7 +37,7 @@ const HERO: Record<Mode, string> = {
 const ICON_BG: Record<Mode, string> = { tram: "bg-tram", trolleybus: "bg-trolley", bus: "bg-bus" };
 
 /** Karta s automaticky vybranou zastávkou a rychlým přepnutím na okolní. */
-export function StopHeader({ selected, alternatives, isManual, atStopP = null, hasPosition, locationLabel, locationProblem, loading, lineModes, onSelect, onAuto, onLocationClick, onDepartures, on3d }: Props) {
+export function StopHeader({ selected, alternatives, isManual, atStopP = null, hasPosition, here = false, locationLabel, locationProblem, loading, lineModes, onSelect, onAuto, onLocationClick, onDepartures, on3d }: Props) {
   const [open, setOpen] = useState(false);
   const dayLines = selected ? selected.stop.lines.filter((l) => !l.startsWith("N")) : [];
   const shown = dayLines.slice(0, 10);
@@ -90,7 +92,7 @@ export function StopHeader({ selected, alternatives, isManual, atStopP = null, h
               {hasPosition && (
                 <span className="chip bg-ink text-bg">
                   <Footprints className="h-3.5 w-3.5" />
-                  {selected.distanceM <= AT_STOP_M ? "jsi na zastávce" : `${shownWalkMinutes(selected.walkMin)} min · ${formatDistance(selected.distanceM)}`}
+                  {here ? "jsi na zastávce" : `${shownWalkMinutes(selected.walkMin)} min · ${formatDistance(selected.distanceM)}`}
                 </span>
               )}
               <ModeIcons modes={selected.stop.modes} className="h-4 w-4" />

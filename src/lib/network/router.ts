@@ -350,6 +350,12 @@ export interface RouteOptions {
   transferBufferMin?: number;
   /** konkrétní cílové zastávky (místo okruhu kolem cíle) */
   targetStopIds?: string[];
+  /**
+   * další výchozí zastávky v docházce (start z více zastávek najednou): `fromMs` = kdy tam nejdřív
+   * jsi, `walkMin` = chůze z polohy (ukáže se u spoje), `shiftMin` = o kolik dřív musíš vyrazit
+   * oproti hlavní zastávce (může být i záporné)
+   */
+  extraOrigins?: { id: string; fromMs: number; walkMin: number; shiftMin: number }[];
   /** max. počet přestupů (výchozí 3) */
   maxTransfers?: 1 | 2 | 3;
 }
@@ -504,6 +510,10 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
   const origin = idx.byId.get(originId);
   if (origin === undefined) return [];
   const fromMs = options.fromMs ?? options.nowMs;
+  const extra = (options.extraOrigins ?? []).flatMap((e) => {
+    const index = idx.byId.get(e.id);
+    return index === undefined || index === origin ? [] : [{ ...e, index }];
+  });
   const untilMs = fromMs + options.horizonMin * 60_000;
   const days = serviceDays(idx, fromMs);
   const patternOk = options.patternFilter ?? (() => true);
@@ -513,6 +523,8 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
       : targetStops(idx, target, options.targetRadiusM, options.walkSpeedKmh, options.detour)
   ).filter((t) => t.index !== origin);
   if (targets.length === 0) return [];
+  // vedlejší výchozí zastávka, která je zároveň cílová, nemá smysl (tam dojdeš pěšky)
+  for (let i = extra.length - 1; i >= 0; i--) if (targets.some((t) => t.index === extra[i].index)) extra.splice(i, 1);
   const targetWalk = new Map(targets.map((t) => [t.index, t.walkMin]));
 
   const targetList = [...targetWalk.entries()];
@@ -520,7 +532,7 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
   const maxRides = (options.maxTransfers ?? 3) + 1;
   const laterUntil = untilMs + 60 * 60_000;
   const results = new Map<string, Connection>();
-  const push = (legs: Leg[], walkMin: number) => {
+  const push = (legs: Leg[], walkMin: number, from: { walkMin: number | undefined; dep: number; leave: number }) => {
     const id = connectionId(legs);
     const last = legs[legs.length - 1];
     const conn: Connection = {
@@ -530,7 +542,9 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
       departure: legs[0].departure,
       arrival: last.arrival + Math.round(walkMin) * 60_000,
       transfers: legs.length - 1,
+      ...(from.walkMin !== undefined ? { originWalkMin: Math.round(from.walkMin) } : {}),
     };
+    if (from.leave !== from.dep) leaveShift.set(conn, from.dep - from.leave);
     const prev = results.get(id);
     if (!prev || prev.arrival > conn.arrival) results.set(id, conn);
   };
@@ -552,18 +566,21 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
     prev: number;
     info: TransferEstimate | null;
   }
-  const originTrips: { p: number; pos: number; start: number; dep: number }[] = [];
+  /** `leave` = odjezd posunutý o rozdíl chůze – srovnatelný čas „kdy vyrazit“ mezi zastávkami */
+  const originTrips: { o: number; walkMin: number | undefined; p: number; pos: number; start: number; dep: number; leave: number }[] = [];
   const seenDep = new Set<string>();
-  for (const visit of idx.visits[origin]) {
-    const pattern = idx.data.patterns[visit.p];
-    if (!patternOk(pattern)) continue;
-    for (const trip of nextTrips(pattern, visit.pos, fromMs, days, options.departuresPerPattern, untilMs)) {
-      const dep = trip.start + pattern.offsets[visit.pos] * 60_000;
-      // stejný spoj ve dvou vzorech (varianty trasy) – stačí jednou za vzor
-      const k = `${visit.p}@${trip.start}`;
-      if (seenDep.has(k)) continue;
-      seenDep.add(k);
-      originTrips.push({ p: visit.p, pos: visit.pos, start: trip.start, dep });
+  for (const og of [{ index: origin, fromMs, walkMin: undefined as number | undefined, shiftMin: 0 }, ...extra]) {
+    for (const visit of idx.visits[og.index]) {
+      const pattern = idx.data.patterns[visit.p];
+      if (!patternOk(pattern)) continue;
+      for (const trip of nextTrips(pattern, visit.pos, og.fromMs, days, options.departuresPerPattern, untilMs)) {
+        const dep = trip.start + pattern.offsets[visit.pos] * 60_000;
+        // stejný spoj ve dvou vzorech (varianty trasy) – stačí jednou za vzor
+        const k = `${og.index}@${visit.p}@${trip.start}`;
+        if (seenDep.has(k)) continue;
+        seenDep.add(k);
+        originTrips.push({ o: og.index, walkMin: og.walkMin, p: visit.p, pos: visit.pos, start: trip.start, dep, leave: dep - og.shiftMin * 60_000 });
+      }
     }
   }
 
@@ -571,10 +588,11 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
   // dřívější odjezd vytvoří spoj jen tehdy, když opravdu dorazí dřív (jinak je lepší počkat)
   // vzdálené odjezdy (řídké linky mají 4 spoje klidně na 3 hodiny) jen když blízkých není dost –
   // ukazuje se pár nejbližších spojů a každý odjezd navíc je celé hledání
-  originTrips.sort((a, b) => a.dep - b.dep);
-  const soonCount = originTrips.filter((o) => o.dep <= fromMs + SOON_WINDOW_MS).length;
+  originTrips.sort((a, b) => a.leave - b.leave);
+  const soonCount = originTrips.filter((o) => o.leave <= fromMs + SOON_WINDOW_MS).length;
   originTrips.length = Math.max(soonCount, Math.min(originTrips.length, options.limit * 3));
-  originTrips.sort((a, b) => b.dep - a.dep || a.p - b.p);
+  // od nejpozdějšího vyražení: kdo vyrazí dřív, může vždy počkat na pozdější plán (sdílení je správné)
+  originTrips.sort((a, b) => b.leave - a.leave || a.p - b.p);
   const tau = Array.from({ length: maxRides }, () => new Float64Array(N).fill(Infinity));
   const bestTarget = new Array<number>(maxRides).fill(Infinity);
   /** výjezdy vzorů po dnech – v rámci hledání se ptáme pořád dokola */
@@ -621,7 +639,7 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
 
   for (const ot of originTrips) {
     // ani v nejlepším případě nedorazí dřív než pozdější odjezd → přeskočit
-    if (ot.dep + boardLb(routes.routeOf[ot.p], ot.pos) >= boundFor(0)) continue;
+    if (ot.leave + boardLb(routes.routeOf[ot.p], ot.pos) >= boundFor(0)) continue;
     const rounds: Map<number, Label>[] = [];
     /** nejlepší příjezd do cíle v tomhle běhu (s ≤ r jízdami) */
     let runBest = Infinity;
@@ -648,7 +666,7 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
         legs.unshift(leg);
         s = l.prev;
       }
-      push(legs, best.walk);
+      push(legs, best.walk, ot);
     };
 
     // 1. jízda: daný spoj z výchozí zastávky
@@ -667,7 +685,7 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
         boardPos: ot.pos,
         alightPos: m,
         start: ot.start,
-        prev: origin,
+        prev: ot.o,
         info: null,
       });
     }
@@ -787,32 +805,37 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
  * Spoje se porovnávají podle „zobecněného příjezdu“ = příjezd + přestupy × penalizace,
  * takže přestup vyhraje nad přímým spojem, jen když ušetří víc než penalizaci.
  */
+/** spoje z vedlejší výchozí zastávky: o kolik ms dřív (+) / později (−) je třeba vyrazit */
+const leaveShift = new WeakMap<Connection, number>();
+
 export function selectConnections(all: Connection[], limit: number, maxSpreadMin = 75, transferPenaltyMin = 3): Connection[] {
   const g = (c: Connection) => c.arrival + c.transfers * transferPenaltyMin * 60_000;
+  // „odjezd“ pro srovnání = kdy vyrazit (u vedlejších zastávek posunutý o rozdíl chůze)
+  const dep = (c: Connection) => c.departure - (leaveShift.get(c) ?? 0);
   // pro každý odjezd z výchozí zastávky ponecháme nejlepší variantu
   const byDeparture = new Map<string, Connection>();
   for (const c of all) {
-    const key = `${c.legs[0].line}@${c.departure}`;
+    const key = `${c.legs[0].fromStopId}@${c.legs[0].line}@${c.departure}`;
     const prev = byDeparture.get(key);
     if (!prev || g(c) < g(prev) || (g(c) === g(prev) && c.arrival < prev.arrival)) byDeparture.set(key, c);
   }
   const candidates = [...byDeparture.values()];
   const nonDominated = candidates.filter(
-    (c) => !candidates.some((o) => o !== c && o.departure >= c.departure && g(o) <= g(c) && (o.departure > c.departure || g(o) < g(c) || o.transfers < c.transfers)),
+    (c) => !candidates.some((o) => o !== c && dep(o) >= dep(c) && g(o) <= g(c) && (dep(o) > dep(c) || g(o) < g(c) || o.transfers < c.transfers)),
   );
   // stejný odjezd i příjezd různými linkami (např. 1/25/37 na stejný přestup) → jen jedna varianta,
   // a to ta s nejdelším časem na přestup
   const minGap = (c: Connection) => (c.legs.length > 1 ? Math.min(...c.legs.slice(1).map((l, i) => l.departure - c.legs[i].arrival)) : Infinity);
   const unique = new Map<string, Connection>();
   for (const c of nonDominated) {
-    const key = `${c.departure}|${c.arrival}|${c.transfers}|${c.legs[c.legs.length - 1].line}`;
+    const key = `${dep(c)}|${c.arrival}|${c.transfers}|${c.legs[c.legs.length - 1].line}`;
     const prev = unique.get(key);
     if (!prev || minGap(c) > minGap(prev)) unique.set(key, c);
   }
   const deduped = [...unique.values()];
   nonDominated.length = 0;
   nonDominated.push(...deduped);
-  nonDominated.sort((a, b) => a.departure - b.departure || a.arrival - b.arrival);
+  nonDominated.sort((a, b) => dep(a) - dep(b) || a.arrival - b.arrival);
   if (nonDominated.length === 0) return [];
   const best = Math.min(...nonDominated.map(g));
   return nonDominated.filter((c) => g(c) - best <= maxSpreadMin * 60_000).slice(0, limit);

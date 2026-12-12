@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Map as MapIcon, MoonStar, Search, SlidersHor
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApi } from "@/hooks/useApi";
+import { useIndoors } from "@/hooks/useIndoors";
 import { useLocation } from "@/hooks/useLocation";
 import { useNow } from "@/hooks/useNow";
 import { setEcoPref } from "@/lib/power";
@@ -205,7 +206,11 @@ export function BrnoGoApp() {
   const manualStop = manualStopId ? (stops.find((s) => s.id === manualStopId) ?? null) : null;
   const position = location.position ?? (manualStop ? { lat: manualStop.lat, lon: manualStop.lon } : null);
   const hasRealPosition = location.position !== null;
-  const tripApi = useTrip(stops, location.position, settings.alerts, { walkSpeedKmh: settings.walkSpeedKmh, detour: settings.detour, exitBufferMin: settings.exitBufferMin });
+  /** poloha uvnitř domu? (obrysy budov z mapy) – na zastávce ani na chodníku uvnitř být nemůžeš */
+  const indoors = useIndoors(hasRealPosition ? location.position : null);
+  /** uvnitř a u svého místa (domov, práce…) – tam jsi doma, ne na vedlejší zastávce */
+  const atOwnPlace = indoors === true && !!location.position && settings.destinations.some((d) => haversine(d, location.position!) <= 80);
+  const tripApi = useTrip(stops, location.position, settings.alerts, { walkSpeedKmh: settings.walkSpeedKmh, detour: settings.detour, exitBufferMin: settings.exitBufferMin, indoors, atOwnPlace });
   useEffect(() => setTripRunning(!!tripApi.trip), [tripApi.trip]);
 
   // zkratky z manifestu (?action=night / ticket)
@@ -333,8 +338,12 @@ export function BrnoGoApp() {
       sigma,
     );
     const top = chances[0];
-    return top && top.p >= 0.7 && top.distanceM <= 45 ? { stop: top.item, p: top.p, distanceM: top.distanceM } : null;
-  }, [hasRealPosition, location.position, location.accuracyM, location.refined, stops, platformsApi.data]);
+    if (!top || atOwnPlace) return null;
+    // GPS ukazuje dovnitř domu, ale kousek je zastávka: uvnitř stát nemůžeš, odrazy od fasád
+    // polohu posunou – nejspíš čekáš venku na zastávce (doma/v práci se tohle nepoužije)
+    if (indoors === true && top.distanceM <= Math.min(80, Math.max(45, location.accuracyM))) return { stop: top.item, p: top.p, distanceM: 0 };
+    return top.p >= 0.7 && top.distanceM <= 45 ? { stop: top.item, p: top.p, distanceM: top.distanceM } : null;
+  }, [hasRealPosition, location.position, location.accuracyM, location.refined, stops, platformsApi.data, indoors, atOwnPlace]);
 
   const selected: RankedStop | null = useMemo(() => {
     if (!manualStop && atStop) {
@@ -385,8 +394,11 @@ export function BrnoGoApp() {
   // odhad času na zastávku: chůze + volitelná rezerva na cestu z budovy
   // bez přesné polohy (doma v budově, ručně vybraná zastávka) se použije zapamatovaná chůze
   // stojíš přímo u zastávky (podle GPS) → chůze 0, žádná rezerva z budovy („Je tu za 3 min“ místo „Vyraz“)
-  const atSelectedStop = hasRealPosition && !!selected && selected.distanceM <= AT_STOP_M;
-  const walkMin = atSelectedStop ? 0 : (hasRealPosition && selected ? selected.walkMin : (rememberedWalk(selected?.stop.id) ?? 0)) + settings.exitBufferMin;
+  // (doma uvnitř u zastávky pod okny ale ne – tam opravdu ještě musíš vyjít)
+  const atSelectedStop = hasRealPosition && !!selected && !atOwnPlace && ((atStop?.stop.id === selected.stop.id && atStop.distanceM === 0) || selected.distanceM <= AT_STOP_M);
+  // venku na chodníku (podle obrysů domů) rezerva na cestu z budovy neplatí
+  const exitBuffer = indoors === false ? 0 : settings.exitBufferMin;
+  const walkMin = atSelectedStop ? 0 : (hasRealPosition && selected ? selected.walkMin : (rememberedWalk(selected?.stop.id) ?? 0)) + exitBuffer;
   const locationProblem = location.status === "denied" || location.status === "unavailable";
 
   // úvodní obrazovka s projíždějící šalinou/trolejbusem/autobusem – vždy na stejném místě stromu,
@@ -537,6 +549,7 @@ export function BrnoGoApp() {
           isManual={!!manualStop}
           atStopP={!manualStop && atStop ? atStop.p : null}
           hasPosition={hasRealPosition}
+          here={atSelectedStop}
           locationLabel={manualStop && !hasRealPosition ? "Zastávka vybrána ručně" : location.label}
           locationProblem={locationProblem && !manualStop}
           loading={stopsApi.loading || location.status === "pending"}
@@ -577,6 +590,8 @@ export function BrnoGoApp() {
           walkSpeedKmh={settings.walkSpeedKmh}
           detour={settings.detour}
           style={settings.travelStyle}
+          user={location.position}
+          exitBufferMin={settings.exitBufferMin}
           compact={settings.home.density === "compact"}
           onEdit={() => {
             setSettingsFocus("cile");

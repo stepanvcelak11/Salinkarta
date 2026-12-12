@@ -226,7 +226,7 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
     <article className={`card p-3.5 ${altOrigin ? "ring-1 ring-bus/40" : ""}`}>
       {altOrigin && (
         <p className="mb-2 flex items-center gap-1.5 rounded-lg bg-bus/10 px-2 py-1 text-[11px] font-bold text-bus">
-          <Footprints className="h-3.5 w-3.5" /> Rychleji z vedlejší zastávky {first.fromStopName} · {connection.originWalkMin} min pěšky
+          <Footprints className="h-3.5 w-3.5" /> Z vedlejší zastávky {first.fromStopName} · {connection.originWalkMin} min pěšky
         </p>
       )}
       <button type="button" onClick={() => setOpen((o) => !o)} className="block w-full text-left" aria-expanded={open}>

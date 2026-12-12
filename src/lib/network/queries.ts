@@ -103,31 +103,26 @@ export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: 
     targetStopIds: toStops,
     departuresPerPattern: style === "rush" ? 6 : DEFAULT_ROUTE_OPTIONS.departuresPerPattern,
   };
-  const connections = findConnections(index, from, target, routeOptions);
-
-  // start z okolních zastávek: když je z jiné zastávky do ~550 m výrazně rychlejší spoj, nabídni ho
+  // start z okolních zastávek do ~600 m: hledá se ze všech najednou a vyhraje opravdu nejlepší spoj
+  // (dřív se brala jen jedna „hlavní“ zastávka a ostatní, jen když byly o 3 min rychlejší)
+  let extraOrigins: { id: string; fromMs: number; walkMin: number; shiftMin: number }[] = [];
   if (fromLat !== undefined && fromLon !== undefined) {
     const pos = { lat: fromLat, lon: fromLon };
-    const bestMain = connections.length ? Math.min(...connections.map((c) => c.arrival)) : Infinity;
-    const alts = index.data.stops
+    const walkTo = (d: number) => Math.ceil(walkMinutes(d, speed, detour));
+    const mainWalk = walkTo(haversine(pos, fromStop));
+    extraOrigins = index.data.stops
       .map((s) => ({ s, d: haversine(pos, s) }))
-      .filter((x) => x.s.id !== from && x.d <= 550 && !toStops.includes(x.s.id))
+      .filter((x) => x.s.id !== from && x.d <= 600 && !toStops.includes(x.s.id))
       .sort((a, b) => a.d - b.d)
-      .slice(0, 3);
-    let bestAlt: (typeof connections)[number] | null = null;
-    for (const { s, d } of alts) {
-      const walk = Math.ceil(walkMinutes(d, speed, detour));
-      // na vedlejší zastávku jdeš déle než na vybranou – spoj musí odjet až po příchodu
-      const found = findConnections(index, s.id, target, { ...routeOptions, limit: 2, departuresPerPattern: 2, maxTransfers: 2, fromMs: nowMs + (walk - originWalk) * 60_000 });
-      for (const c of found) {
-        if (c.arrival <= bestMain - 3 * 60_000 && (!bestAlt || c.arrival < bestAlt.arrival)) bestAlt = { ...c, originWalkMin: walk };
-      }
-    }
-    if (bestAlt) {
-      connections.push(bestAlt);
-      connections.sort((a, b) => a.departure - b.departure);
-    }
+      .slice(0, 4)
+      .map(({ s, d }) => {
+        const walk = walkTo(d);
+        // na vedlejší zastávku dojdeš za `walk` min – spoj musí odjet až po příchodu
+        return { id: s.id, fromMs: nowMs + (walk - originWalk) * 60_000, walkMin: walk, shiftMin: walk - mainWalk };
+      });
   }
+  const connections = findConnections(index, from, target, { ...routeOptions, extraOrigins });
+
   return {
     source: index.data.source,
     now: nowMs,

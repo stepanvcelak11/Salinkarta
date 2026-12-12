@@ -9,7 +9,7 @@ import { catchable, catchVerdict, leaveDelay, legDelay } from "@/lib/catch";
 import type { Destination, DestinationIcon as IconName } from "@/lib/settings";
 import { formatIn } from "@/lib/time";
 import type { TravelStyle } from "@/lib/travelStyle";
-import type { ConnectionsResponse, Stop } from "@/lib/types";
+import type { ConnectionsResponse, LatLon, Stop } from "@/lib/types";
 import { DestinationIcon } from "./DestinationIcon";
 import { LineBadge } from "./LineBadge";
 
@@ -33,14 +33,17 @@ interface TileProps {
   walkSpeedKmh: number;
   detour: number;
   style: TravelStyle;
+  /** poloha – spoje se hledají i z okolních zastávek (stejně jako v detailu cíle) */
+  user?: LatLon | null;
+  exitBufferMin?: number;
   onPick: (d: Destination) => void;
 }
 
 /** Náhled nejbližšího spoje přímo na dlaždici. */
-function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour, style }: Omit<TileProps, "promoted" | "onPick">) {
+function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour, style, user, exitBufferMin = 0 }: Omit<TileProps, "promoted" | "onPick">) {
   const { accessible, learnDelays } = useMapPrefs();
   const url = stop
-    ? `/api/connections?${new URLSearchParams({ from: stop.id, toLat: String(d.lat), toLon: String(d.lon), limit: "3", speed: String(walkSpeedKmh), detour: String(detour), style, ...(accessible ? { acc: "1" } : {}), ...(d.stops?.length ? { toStops: d.stops.map((s) => s.id).join(",") } : {}) })}`
+    ? `/api/connections?${new URLSearchParams({ from: stop.id, toLat: String(d.lat), toLon: String(d.lon), limit: "4", speed: String(walkSpeedKmh), detour: String(detour), style, ...(accessible ? { acc: "1" } : {}), ...(d.stops?.length ? { toStops: d.stops.map((s) => s.id).join(",") } : {}), ...(user ? { fromLat: user.lat.toFixed(4), fromLon: user.lon.toFixed(4) } : {}) })}`
     : null;
   const { data, loading } = useApi<ConnectionsResponse>(url, 60_000);
   // spoje na úvodní obrazovce se obnovují každou minutu – ideální vzorek pro učení zpoždění
@@ -57,10 +60,11 @@ function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour, style }: Omi
     );
   }
   // první spoj, který se ještě dá stihnout
-  const next = data.connections.find((c) => catchable(catchVerdict(c.legs[0].departure, leaveDelay(c.legs[0]), walkMin, now))) ?? null;
+  const walkFor = (c: ConnectionsResponse["connections"][number]) => (c.originWalkMin !== undefined ? c.originWalkMin + exitBufferMin : walkMin);
+  const next = data.connections.find((c) => catchable(catchVerdict(c.legs[0].departure, leaveDelay(c.legs[0]), walkFor(c), now))) ?? null;
   if (!next) return <span className="text-xs text-muted">{data.connections.length ? "nejbližší spoje nestihneš" : "teď nic nejede"}</span>;
   const leg = next.legs[0];
-  const v = catchVerdict(leg.departure, leaveDelay(leg), walkMin, now);
+  const v = catchVerdict(leg.departure, leaveDelay(leg), walkFor(next), now);
   // stejně jako v kartě spoje: odjezd včetně zpoždění
   const minutes = (leg.departure + Math.max(0, legDelay(leg) ?? 0) * 60_000 - now) / 60_000;
   return (
@@ -72,7 +76,8 @@ function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour, style }: Omi
   );
 }
 
-function Tile({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, style, onPick }: TileProps) {
+function Tile(props: TileProps) {
+  const { d, stop, promoted, onPick } = props;
   return (
     <button
       type="button"
@@ -89,7 +94,7 @@ function Tile({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, style, on
           <span className="block truncate text-[11px] text-muted">{d.placeName}</span>
         </span>
       </div>
-      <NextPreview d={d} stop={stop} now={now} walkMin={walkMin} walkSpeedKmh={walkSpeedKmh} detour={detour} style={style} />
+      <NextPreview {...props} />
       {promoted && (
         <span className="absolute right-2 top-2 flex h-5 items-center gap-0.5 rounded-full bg-accent px-1.5 text-[10px] font-bold text-white">
           <Sparkles className="h-3 w-3" /> teď
@@ -100,7 +105,8 @@ function Tile({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, style, on
 }
 
 /** Kompaktní řádek cíle (víc cílů na obrazovce). */
-function Row({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, style, onPick }: TileProps) {
+function Row(props: TileProps) {
+  const { d, stop, promoted, onPick } = props;
   return (
     <button type="button" disabled={!stop} onClick={() => onPick(d)} className={`flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition active:bg-card-2 disabled:opacity-60 ${promoted ? "bg-accent/5" : ""}`}>
       <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${TINT[d.icon]}`}>
@@ -117,14 +123,14 @@ function Row({ d, stop, promoted, now, walkMin, walkSpeedKmh, detour, style, onP
         </span>
         <span className="block truncate text-[11px] text-muted">{d.placeName}</span>
       </span>
-      <NextPreview d={d} stop={stop} now={now} walkMin={walkMin} walkSpeedKmh={walkSpeedKmh} detour={detour} style={style} />
+      <NextPreview {...props} />
       <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
     </button>
   );
 }
 
 /** Cíle s náhledem nejbližšího spoje – dlaždice (2 sloupce) nebo kompaktní seznam. */
-export function DestinationGrid(props: { destinations: Destination[]; promotedId: string | null; stop: Stop | null; now: number; walkMin: number; walkSpeedKmh: number; detour: number; style: TravelStyle; onPick: (d: Destination) => void; compact?: boolean; onEdit?: () => void }) {
+export function DestinationGrid(props: { destinations: Destination[]; promotedId: string | null; stop: Stop | null; now: number; walkMin: number; walkSpeedKmh: number; detour: number; style: TravelStyle; user?: LatLon | null; exitBufferMin?: number; onPick: (d: Destination) => void; compact?: boolean; onEdit?: () => void }) {
   const { destinations, promotedId, compact = false, onEdit, ...rest } = props;
   return (
     <section aria-label="Kam jedeš?">
