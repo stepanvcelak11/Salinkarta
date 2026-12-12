@@ -1,5 +1,6 @@
 "use client";
 
+import { AT_STOP_M } from "@/lib/catch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { subscribeVehicles } from "@/lib/liveStore";
 import type { StreamVehicle } from "@/lib/liveVehicles";
@@ -32,8 +33,9 @@ function liveWalk(t: ActiveTrip, user: LatLon | null, w: WalkPrefs): { min: numb
   const board = l.fromPlatform ?? l.path?.[0];
   if (!board) return { min: t.walkMin, fromGps: false };
   const d = haversine(user, board);
-  // u zastávky už jsi (rezerva z budovy už neplatí)
-  if (d < 40) return { min: 0, fromGps: true };
+  // u zastávky už jsi (rezerva z budovy už neplatí) – nástupiště i střed zastávky, GPS kolísá
+  const st = l.path?.[0];
+  if (d < 45 || (st && haversine(user, st) < AT_STOP_M)) return { min: 0, fromGps: true };
   return { min: walkMinutes(d, w.walkSpeedKmh, w.detour) + w.exitBufferMin, fromGps: true };
 }
 
@@ -106,7 +108,8 @@ export function useTrip(stops: Stop[], user: LatLon | null, alerts: Settings["al
     const ph = st.phase;
     if (ph.kind === "go") {
       const l = legs[0];
-      if (ph.leaveInMin <= a.leaveLeadMin && ph.depInMin > 0.3)
+      // na zastávce už jsi – „Vyraz teď“ by jen mátlo
+      if (!ph.here && ph.leaveInMin <= a.leaveLeadMin && ph.depInMin > 0.3)
         tell("leave", `Vyraz teď! ${VEH[l.mode]} ${l.line}`, `Odjíždí v ${formatClock(now + ph.depInMin * 60_000)} z ${l.fromStopName}${l.fromPlatform?.code ? ` (nást. ${l.fromPlatform.code})` : ""}. Na zastávku ~${Math.max(1, Math.round(w.min))} min.`, true);
     }
     if (ph.kind === "wait" && a.transfer && ph.depInMin <= 2 && ph.depInMin > 0) {

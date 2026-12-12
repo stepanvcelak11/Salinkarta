@@ -15,6 +15,18 @@ export interface CatchVerdict {
 export const shownMinutes = (min: number) => Math.max(0, Math.round(min));
 export const shownWalkMinutes = (walkMin: number) => Math.max(1, Math.round(walkMin));
 
+/** do jaké vzdálenosti (m) od zastávky už „stojíš na zastávce“ (GPS ve městě kolísá o desítky metrů) */
+export const AT_STOP_M = 70;
+/** chůze, pod kterou už jsi na zastávce – nepíše se „vyraz“, ale kdy vůz přijede */
+export const atStopWalk = (walkMin: number) => walkMin < 0.6;
+
+/** „za 1 min je tu“, „za 6 min“, „přijíždí“ – pro toho, kdo už na zastávce čeká */
+export function arrivesLabel(untilMin: number): string {
+  if (untilMin < 0.5) return "Je tu – nastup!";
+  const m = shownMinutes(untilMin);
+  return m <= 1 ? "Za minutu je tu" : `Je tu za ${m} min`;
+}
+
 /**
  * „Stíhám to?“ – porovná čas do odjezdu (vč. zpoždění) s odhadem času chůze.
  * zelená: vyraz do X min (rezerva ≥ 2 min), oranžová: vyraz hned (0–1 min),
@@ -26,7 +38,9 @@ export function catchVerdict(departureMs: number, delayMin: number | null, walkM
   const reserveMin = (untilRaw < 0 ? Math.floor(untilRaw) : shownMinutes(untilRaw)) - shownWalkMinutes(walkMin);
   // stojíš na zastávce (nebo kousek od ní) a vůz právě odjíždí / má odjet před chvílí –
   // šaliny často jedou o chvilku později, tak ho nabídni („Nestihneš“ by tě zbytečně odradilo)
-  if (walkMin <= 1.5 && untilRaw >= -1.5 && untilRaw < 2) return { status: "run", reserveMin, label: "Odjíždí – naskoč!" };
+  if (walkMin <= 1.5 && untilRaw >= -1.5 && untilRaw < 2) return { status: "run", reserveMin, label: atStopWalk(walkMin) && untilRaw >= 0.5 ? arrivesLabel(untilRaw) : "Odjíždí – naskoč!" };
+  // už čekáš na zastávce: žádné „vyraz“, jen kdy to přijede
+  if (atStopWalk(walkMin) && untilRaw >= 0) return { status: "relaxed", reserveMin: shownMinutes(untilRaw), label: arrivesLabel(untilRaw) };
   if (reserveMin >= 2) return { status: "relaxed", reserveMin, label: `Vyraz do ${reserveMin} min` };
   if (reserveMin >= 0) return { status: "hurry", reserveMin, label: "Vyraz hned!" };
   if (reserveMin === -1) return { status: "run", reserveMin, label: "Jen poklusem" };

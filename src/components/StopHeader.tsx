@@ -2,7 +2,7 @@
 
 import { Box, ChevronDown, Clock3, Crosshair, Footprints, LocateFixed, MapPin, RotateCcw } from "lucide-react";
 import { useState } from "react";
-import { shownWalkMinutes } from "@/lib/catch";
+import { shownWalkMinutes, AT_STOP_M } from "@/lib/catch";
 import { formatDistance } from "@/lib/geo";
 import type { RankedStop } from "@/lib/scoring";
 import type { Mode } from "@/lib/types";
@@ -90,7 +90,7 @@ export function StopHeader({ selected, alternatives, isManual, atStopP = null, h
               {hasPosition && (
                 <span className="chip bg-ink text-bg">
                   <Footprints className="h-3.5 w-3.5" />
-                  {shownWalkMinutes(selected.walkMin)} min · {formatDistance(selected.distanceM)}
+                  {selected.distanceM <= AT_STOP_M ? "jsi na zastávce" : `${shownWalkMinutes(selected.walkMin)} min · ${formatDistance(selected.distanceM)}`}
                 </span>
               )}
               <ModeIcons modes={selected.stop.modes} className="h-4 w-4" />

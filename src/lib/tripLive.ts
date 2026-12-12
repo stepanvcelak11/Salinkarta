@@ -2,7 +2,7 @@
  * Živý stav probíhající cesty: kde je můj vůz, kolik zastávek do výstupu, stihnu přestup?
  * Čisté funkce (testovatelné) – vstupem jsou polohy vozů ze streamu a čísla zastávek KORDIS.
  */
-import { shownMinutes, shownWalkMinutes } from "./catch";
+import { shownMinutes, shownWalkMinutes, atStopWalk } from "./catch";
 import { normHeadsign, type StreamVehicle } from "./liveVehicles";
 import type { ActiveTrip } from "./trip";
 import type { LatLon, Leg } from "./types";
@@ -20,7 +20,7 @@ export interface LegLive {
 }
 
 export type Phase =
-  | { kind: "go"; leg: 0; leaveInMin: number; depInMin: number; atStop?: boolean }
+  | { kind: "go"; leg: 0; leaveInMin: number; depInMin: number; atStop?: boolean; /** už čekáš na nástupní zastávce */ here?: boolean }
   | { kind: "wait"; leg: number; depInMin: number; atStop?: boolean }
   | { kind: "ride"; leg: number; toAlight: number | null; arrInMin: number }
   | { kind: "walk"; arrInMin: number }
@@ -150,7 +150,7 @@ export function tripState(trip: ActiveTrip, vehicles: StreamVehicle[], uName: Ma
     // přímo mého vozu a o minutu menší; odhad z ostatních vozů linky se nepočítá vůbec.
     else if (k === 0) {
       const safe = legs[0].delaySrc === "vehicle" ? Math.max(0, (legs[0].delayMin ?? 0) - 1) * 60_000 : 0;
-      phase = { kind: "go", leg: 0, depInMin: min(depAt(0)), leaveInMin: shownMinutes(min(c.legs[0].departure + safe)) - shownWalkMinutes(trip.walkMin), atStop };
+      phase = { kind: "go", leg: 0, depInMin: min(depAt(0)), leaveInMin: shownMinutes(min(c.legs[0].departure + safe)) - shownWalkMinutes(trip.walkMin), atStop, here: atStopWalk(trip.walkMin) };
     }
     else phase = { kind: "wait", leg: k, depInMin: min(depAt(k)), atStop };
   }

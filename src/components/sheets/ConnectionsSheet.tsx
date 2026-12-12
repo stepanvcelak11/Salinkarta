@@ -6,7 +6,7 @@ import { useMapPrefs } from "../MapPrefs";
 import { useApi } from "@/hooks/useApi";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { formatClock } from "@/lib/time";
-import { catchable, catchVerdict, leaveDelay, shownWalkMinutes } from "@/lib/catch";
+import { atStopWalk, catchable, catchVerdict, leaveDelay, shownWalkMinutes } from "@/lib/catch";
 import type { Destination } from "@/lib/settings";
 import type { Connection, ConnectionsResponse, LatLon, Stop, Weather } from "@/lib/types";
 import type { SheltersResponse } from "@/app/api/shelters/route";
@@ -96,7 +96,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           "Spoje"
         )
       }
-      subtitle={stop && destination ? `z ${stop.name} → ${destination.placeName} · na zastávku odhadem ~${shownWalkMinutes(walkMin)} min` : undefined}
+      subtitle={stop && destination ? `z ${stop.name} → ${destination.placeName} · ${atStopWalk(walkMin) ? "jsi na zastávce" : `na zastávku odhadem ~${shownWalkMinutes(walkMin)} min`}` : undefined}
       footer={
         <button type="button" className="btn-soft w-full" onClick={reload} disabled={loading}>
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Obnovit

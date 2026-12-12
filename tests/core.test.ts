@@ -75,6 +75,11 @@ describe("Stíhám to? – stojím na zastávce", () => {
     expect(catchVerdict(now, null, 0.5, now)).toMatchObject({ status: "run", label: "Odjíždí – naskoč!" });
     expect(catchVerdict(now - 60_000, null, 1, now).status).toBe("run");
   });
+  it("čekám na zastávce → žádné „vyraz“, jen kdy to přijede", () => {
+    expect(catchVerdict(now + 60_000, null, 0, now)).toMatchObject({ status: "run", label: "Za minutu je tu" });
+    expect(catchVerdict(now + 6 * 60_000, null, 0, now)).toMatchObject({ status: "relaxed", label: "Je tu za 6 min" });
+    expect(catchVerdict(now + 2.5 * 60_000, 1, 0, now).label).toBe("Je tu za 4 min");
+  });
   it("dávno odjetý nebo daleko → nestihneš", () => {
     expect(catchVerdict(now - 3 * 60_000, null, 1, now).status).toBe("missed");
     expect(catchVerdict(now - 60_000, null, 4, now).status).toBe("missed");

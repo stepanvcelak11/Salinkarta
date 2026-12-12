@@ -1,5 +1,6 @@
 "use client";
 
+import { AT_STOP_M } from "@/lib/catch";
 import { ChevronLeft, ChevronRight, Map as MapIcon, MoonStar, Search, SlidersHorizontal, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -383,7 +384,9 @@ export function BrnoGoApp() {
 
   // odhad času na zastávku: chůze + volitelná rezerva na cestu z budovy
   // bez přesné polohy (doma v budově, ručně vybraná zastávka) se použije zapamatovaná chůze
-  const walkMin = (hasRealPosition && selected ? selected.walkMin : (rememberedWalk(selected?.stop.id) ?? 0)) + settings.exitBufferMin;
+  // stojíš přímo u zastávky (podle GPS) → chůze 0, žádná rezerva z budovy („Je tu za 3 min“ místo „Vyraz“)
+  const atSelectedStop = hasRealPosition && !!selected && selected.distanceM <= AT_STOP_M;
+  const walkMin = atSelectedStop ? 0 : (hasRealPosition && selected ? selected.walkMin : (rememberedWalk(selected?.stop.id) ?? 0)) + settings.exitBufferMin;
   const locationProblem = location.status === "denied" || location.status === "unavailable";
 
   // úvodní obrazovka s projíždějící šalinou/trolejbusem/autobusem – vždy na stejném místě stromu,

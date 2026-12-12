@@ -8,7 +8,7 @@ import { CROWD_LABEL, estimateCrowd, type CrowdLevel } from "@/lib/crowd";
 import { formatClock, formatIn } from "@/lib/time";
 import type { Connection, LatLon, Leg } from "@/lib/types";
 import { CatchBadge } from "./CatchBadge";
-import { leaveDelay, legDelay, shownWalkMinutes } from "@/lib/catch";
+import { atStopWalk, leaveDelay, legDelay, shownWalkMinutes } from "@/lib/catch";
 import { LineBadge } from "./LineBadge";
 import { useMapPrefs } from "./MapPrefs";
 
@@ -301,7 +301,7 @@ export function ConnectionCard({ connection, walkMin, now, user, fastest = false
         {showCatch ? (
           <span className="flex flex-col gap-0.5">
             <CatchBadge departure={first.departure} delayMin={leaveDelay(first)} walkMin={effectiveWalk} now={now} />
-            <span className="pl-1 text-[11px] text-muted">odhad ~{shownWalkMinutes(effectiveWalk)} min na zastávku</span>
+            <span className="pl-1 text-[11px] text-muted">{atStopWalk(effectiveWalk) ? "jsi na zastávce" : `odhad ~${shownWalkMinutes(effectiveWalk)} min na zastávku`}</span>
           </span>
         ) : (
           <span className="text-xs font-semibold text-muted">{connection.transfers === 0 ? "bez přestupu" : `${connection.transfers}× přestup`}</span>
