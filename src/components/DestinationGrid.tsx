@@ -35,15 +35,16 @@ interface TileProps {
   style: TravelStyle;
   /** poloha – spoje se hledají i z okolních zastávek (stejně jako v detailu cíle) */
   user?: LatLon | null;
+  originStops?: string[];
   exitBufferMin?: number;
   onPick: (d: Destination) => void;
 }
 
 /** Náhled nejbližšího spoje přímo na dlaždici. */
-function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour, style, user, exitBufferMin = 0 }: Omit<TileProps, "promoted" | "onPick">) {
+function NextPreview({ d, stop, now, walkMin, walkSpeedKmh, detour, style, user, originStops = [], exitBufferMin = 0 }: Omit<TileProps, "promoted" | "onPick">) {
   const { accessible, learnDelays } = useMapPrefs();
   const url = stop
-    ? `/api/connections?${new URLSearchParams({ from: stop.id, toLat: String(d.lat), toLon: String(d.lon), limit: "4", speed: String(walkSpeedKmh), detour: String(detour), style, ...(accessible ? { acc: "1" } : {}), ...(d.stops?.length ? { toStops: d.stops.map((s) => s.id).join(",") } : {}), ...(user ? { fromLat: user.lat.toFixed(4), fromLon: user.lon.toFixed(4) } : {}) })}`
+    ? `/api/connections?${new URLSearchParams({ from: stop.id, toLat: String(d.lat), toLon: String(d.lon), limit: "4", speed: String(walkSpeedKmh), detour: String(detour), style, ...(accessible ? { acc: "1" } : {}), ...(d.stops?.length ? { toStops: d.stops.map((s) => s.id).join(",") } : {}), ...(user ? { fromLat: user.lat.toFixed(4), fromLon: user.lon.toFixed(4) } : {}), ...(user && originStops.length ? { fromStops: originStops.join(",") } : {}) })}`
     : null;
   const { data, loading } = useApi<ConnectionsResponse>(url, 60_000);
   // spoje na úvodní obrazovce se obnovují každou minutu – ideální vzorek pro učení zpoždění
@@ -130,7 +131,7 @@ function Row(props: TileProps) {
 }
 
 /** Cíle s náhledem nejbližšího spoje – dlaždice (2 sloupce) nebo kompaktní seznam. */
-export function DestinationGrid(props: { destinations: Destination[]; promotedId: string | null; stop: Stop | null; now: number; walkMin: number; walkSpeedKmh: number; detour: number; style: TravelStyle; user?: LatLon | null; exitBufferMin?: number; onPick: (d: Destination) => void; compact?: boolean; onEdit?: () => void }) {
+export function DestinationGrid(props: { destinations: Destination[]; promotedId: string | null; stop: Stop | null; now: number; walkMin: number; walkSpeedKmh: number; detour: number; style: TravelStyle; user?: LatLon | null; originStops?: string[]; exitBufferMin?: number; onPick: (d: Destination) => void; compact?: boolean; onEdit?: () => void }) {
   const { destinations, promotedId, compact = false, onEdit, ...rest } = props;
   return (
     <section aria-label="Kam jedeš?">

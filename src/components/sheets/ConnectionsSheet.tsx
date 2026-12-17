@@ -24,6 +24,8 @@ interface Props {
   destination: Destination | null;
   stop: Stop | null;
   user: LatLon | null;
+  /** zastávky uloženého místa, kde právě jsi (obě zastávky u domu…) – start ze všech */
+  originStops?: string[];
   walkMin: number;
   now: number;
   walkSpeedKmh: number;
@@ -50,7 +52,7 @@ function shelterAt(points: SheltersResponse["points"] | undefined, p: LatLon | n
 }
 
 /** Nejbližší 3–4 spoje z vybrané zastávky do cíle včetně „Stíhám to?“ a mapy nástupiště. */
-export function ConnectionsSheet({ open, onClose, destination, stop, user, walkMin, now, walkSpeedKmh, detour, onLines, style, onStyleChange, exitBufferMin, weather, weatherAware = true, onRide }: Props) {
+export function ConnectionsSheet({ open, onClose, destination, stop, user, originStops = [], walkMin, now, walkSpeedKmh, detour, onLines, style, onStyleChange, exitBufferMin, weather, weatherAware = true, onRide }: Props) {
   const bad = weatherAware ? badWeather(weather) : null;
   const shelters = useApi<SheltersResponse>(open && bad ? "/api/shelters" : null);
   const { accessible } = useMapPrefs();
@@ -73,6 +75,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, walkM
           ...(toStops.length ? { toStops: toStops.join(",") } : {}),
           // poloha zaokrouhlená na ~10 m, ať se URL (a cache) nemění při každém pohybu GPS
           ...(user ? { fromLat: user.lat.toFixed(4), fromLon: user.lon.toFixed(4) } : {}),
+          ...(user && originStops.length ? { fromStops: originStops.join(",") } : {}),
         })}`
       : null;
   const { data, error, loading, offline, reload } = useApi<ConnectionsResponse>(url, 20_000, `${stop?.id}|${destination?.id}|${targetStop}|${style}|${accessible}`);

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApi } from "@/hooks/useApi";
 import { useIndoors } from "@/hooks/useIndoors";
+import { stopsOfPlaceAt } from "@/lib/placeStops";
 import { useLocation } from "@/hooks/useLocation";
 import { useNow } from "@/hooks/useNow";
 import { setEcoPref } from "@/lib/power";
@@ -210,6 +211,9 @@ export function BrnoGoApp() {
   const indoors = useIndoors(hasRealPosition ? location.position : null);
   /** uvnitř a u svého místa (domov, práce…) – tam jsi doma, ne na vedlejší zastávce */
   const atOwnPlace = indoors === true && !!location.position && settings.destinations.some((d) => haversine(d, location.position!) <= 80);
+  // jsi u uloženého místa se zastávkami (Domov: šalina i autobus) → start ze všech jeho zastávek
+  const hereStopsKey = stopsOfPlaceAt(settings.destinations, location.position).join(",");
+  const hereStops = useMemo(() => (hereStopsKey ? hereStopsKey.split(",") : []), [hereStopsKey]);
   const tripApi = useTrip(stops, location.position, settings.alerts, { walkSpeedKmh: settings.walkSpeedKmh, detour: settings.detour, exitBufferMin: settings.exitBufferMin, indoors, atOwnPlace });
   useEffect(() => setTripRunning(!!tripApi.trip), [tripApi.trip]);
 
@@ -591,6 +595,7 @@ export function BrnoGoApp() {
           detour={settings.detour}
           style={settings.travelStyle}
           user={location.position}
+          originStops={hereStops}
           exitBufferMin={settings.exitBufferMin}
           compact={settings.home.density === "compact"}
           onEdit={() => {
@@ -662,6 +667,7 @@ export function BrnoGoApp() {
         destination={destination}
         stop={selected?.stop ?? null}
         user={location.position}
+        originStops={hereStops}
         walkMin={walkMin}
         now={now}
         walkSpeedKmh={settings.walkSpeedKmh}
@@ -673,7 +679,7 @@ export function BrnoGoApp() {
         weather={weatherApi.data}
         weatherAware={settings.weatherAware}
         onRide={(c) => {
-          tripApi.start(c, destination ? { lat: destination.lat, lon: destination.lon, name: destination.placeName } : null, c.originWalkMin !== undefined ? c.originWalkMin + settings.exitBufferMin : walkMin);
+          tripApi.start(c, destination ? { lat: destination.lat, lon: destination.lon, name: destination.placeName, ...(destination.stops.length ? { stops: destination.stops.map((s) => s.id) } : {}) } : null, c.originWalkMin !== undefined ? c.originWalkMin + settings.exitBufferMin : walkMin);
           setSheet("trip");
         }}
       />
@@ -720,6 +726,7 @@ export function BrnoGoApp() {
         position={location.position}
         currentStop={selected?.stop ?? null}
         destinations={settings.destinations}
+        originStops={hereStops}
         weights={settings.weights}
         walkSpeedKmh={settings.walkSpeedKmh}
         detour={settings.detour}

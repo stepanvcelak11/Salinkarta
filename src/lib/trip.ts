@@ -8,7 +8,8 @@ export interface ActiveTrip {
   id: string;
   startedAt: number;
   connection: Connection;
-  target: (LatLon & { name: string }) | null;
+  /** `stops` = zastávky uložené u cíle (náhradní spojení pak hledá do všech) */
+  target: (LatLon & { name: string; stops?: string[] }) | null;
   /** chůze na nástupní zastávku (min) v okamžiku spuštění, vč. rezervy na cestu z budovy */
   walkMin: number;
   /** chůzi nastavil uživatel ručně (nepřepočítávat podle GPS) */

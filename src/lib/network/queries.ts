@@ -27,6 +27,12 @@ export const connectionsQuery = z.object({
   /** poloha uživatele – zkusí se i okolní zastávky (start z více zastávek) */
   fromLat: lat.optional(),
   fromLon: lon.optional(),
+  /** další výchozí zastávky (uložené u místa, kde jsi – třeba obě zastávky u domu), čárkou */
+  fromStops: z
+    .string()
+    .max(600)
+    .optional()
+    .transform((v) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 6) : [])),
   /** minuty chůze na hlavní zastávku, které už jsou započtené v `at` */
   originWalk: z.coerce.number().min(0).max(60).default(0),
   /** „být tam do“: epoch ms, kdy nejpozději chci být v cíli (hledá nejpozdější vhodné spoje) */
@@ -79,7 +85,7 @@ export const RECENT_MS = 2 * 60_000;
 
 export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: number): ConnectionsResponse | null {
   if (q.arriveBy) return runArriveBy(index, q, q.arriveBy, q.at ?? nowMs);
-  const { from, toLat, toLon, limit, speed, detour, style, toStops, fromLat, fromLon, originWalk } = q;
+  const { from, toLat, toLon, limit, speed, detour, style, toStops, fromLat, fromLon, originWalk, fromStops } = q;
   const styleParams = accessibleParams(TRAVEL_STYLE_PARAMS[style], q.acc === 1);
   const stopIdx = index.byId.get(from);
   const fromStop = stopIdx === undefined ? null : index.data.stops[stopIdx];
@@ -110,12 +116,20 @@ export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: 
     const pos = { lat: fromLat, lon: fromLon };
     const walkTo = (d: number) => Math.ceil(walkMinutes(d, speed, detour));
     const mainWalk = walkTo(haversine(pos, fromStop));
-    extraOrigins = index.data.stops
+    const near = index.data.stops
       .map((s) => ({ s, d: haversine(pos, s) }))
       .filter((x) => x.s.id !== from && x.d <= 600 && !toStops.includes(x.s.id))
       .sort((a, b) => a.d - b.d)
-      .slice(0, 4)
-      .map(({ s, d }) => {
+      .slice(0, 4);
+    // uložené zastávky místa (Domov…) vždy, i když jsou dál (do 2 km)
+    for (const id of fromStops) {
+      const i = index.byId.get(id);
+      if (i === undefined || id === from || toStops.includes(id) || near.some((x) => x.s.id === id)) continue;
+      const s = index.data.stops[i];
+      const d = haversine(pos, s);
+      if (d <= 2000) near.push({ s, d });
+    }
+    extraOrigins = near.map(({ s, d }) => {
         const walk = walkTo(d);
         // na vedlejší zastávku dojdeš za `walk` min – spoj musí odjet až po příchodu
         return { id: s.id, fromMs: nowMs + (walk - originWalk) * 60_000, walkMin: walk, shiftMin: walk - mainWalk };

@@ -124,7 +124,7 @@ export function TripSheet({ open, onClose, api, user, now, alerts, onAlerts, wal
   const from = tr ? legs[tr.leg - 1] : null;
   const altUrl =
     open && miss && trip?.target && from
-      ? `/api/connections?${new URLSearchParams({ from: from.toStopId, toLat: String(trip.target.lat), toLon: String(trip.target.lon), limit: "3", at: String(Math.round(tr!.arriveAt + 60_000)), speed: String(walkSpeedKmh), detour: String(detour), style, ...(accessible ? { acc: "1" } : {}) })}`
+      ? `/api/connections?${new URLSearchParams({ from: from.toStopId, toLat: String(trip.target.lat), toLon: String(trip.target.lon), limit: "3", at: String(Math.round(tr!.arriveAt + 60_000)), speed: String(walkSpeedKmh), detour: String(detour), style, ...(accessible ? { acc: "1" } : {}), ...(trip.target.stops?.length ? { toStops: trip.target.stops.join(",") } : {}) })}`
       : null;
   const alts = useApi<ConnectionsResponse>(altUrl);
   const curLeg = ph && (ph.kind === "ride" || ph.kind === "wait") ? ph.leg : 0;

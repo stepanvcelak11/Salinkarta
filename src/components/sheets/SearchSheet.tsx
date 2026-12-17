@@ -38,7 +38,9 @@ interface Props {
   /** otevřít rovnou s tímto cílem a hned hledat (klepnutí do mapy na úvodní obrazovce) */
   initialTo?: PickedPlace | null;
   /** moje cíle (Domů, Práce…) jako rychlá volba */
-  destinations?: { id: string; label: string; placeName: string; lat: number; lon: number }[];
+  destinations?: { id: string; label: string; placeName: string; lat: number; lon: number; stops?: { id: string }[] }[];
+  /** zastávky uloženého místa, kde právě jsi (obě zastávky u domu…) */
+  originStops?: string[];
   /** „Jedu tímto“ – spustí hlídání cesty (cíl, chůze na výchozí zastávku v min) */
   onRide?: (c: Connection, target: LatLon & { name: string }, walkMin: number) => void;
 }
@@ -54,7 +56,7 @@ function toLocalInput(ms: number): string {
 }
 
 /** Klasické vyhledávání spojení odkudkoliv kamkoliv, teď nebo do budoucna. */
-export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange, startOnMap = false, initialTo = null, onRide, destinations = [] }: Props) {
+export function SearchSheet({ open, onClose, stops, position, currentStop, weights, walkSpeedKmh, detour, style, onStyleChange, startOnMap = false, initialTo = null, onRide, destinations = [], originStops = [] }: Props) {
   const [recent, setRecent] = useState<RecentPlace[]>([]);
   useEffect(() => {
     if (open) setRecent(loadRecent());
@@ -174,6 +176,10 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
         params.set("fromLon", fromPoint.lon.toFixed(5));
         if (originWalk > 0) params.set("originWalk", String(originWalk));
       }
+      // místa s uloženými zastávkami (Domov: šalina i autobus) – hledá se ze všech / do všech najednou
+      const fromStops = from?.stopIds?.length ? from.stopIds : fromPoint !== from ? originStops : [];
+      if (fromPoint && fromStops.length) params.set("fromStops", fromStops.join(","));
+      if (to.stopIds?.length) params.set("toStops", to.stopIds.join(","));
       const { body, ok, offline: off } = await fetchApi<ConnectionsResponse & { error?: string }>(`/api/connections?${params}`);
       if (!ok) throw new Error(body.error ?? "Hledání selhalo.");
       setOfflineRes(off);
@@ -266,7 +272,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
           {(destinations.length > 0 || recent.length > 0) && (
             <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 pt-1.5" aria-label="Rychlá volba cíle">
               {destinations.map((d) => (
-                <button key={d.id} type="button" onClick={() => quickTo({ name: d.label, lat: d.lat, lon: d.lon })} className={`chip shrink-0 py-1.5 ${to?.name === d.label ? "bg-accent text-white" : "bg-accent/10 text-accent"}`}>
+                <button key={d.id} type="button" onClick={() => quickTo({ name: d.label, lat: d.lat, lon: d.lon, ...(d.stops?.length ? { stopIds: d.stops.map((s) => s.id) } : {}) })} className={`chip shrink-0 py-1.5 ${to?.name === d.label ? "bg-accent text-white" : "bg-accent/10 text-accent"}`}>
                   <Star className="h-3.5 w-3.5" /> {d.label}
                 </button>
               ))}

@@ -4,6 +4,7 @@ import { buildFallbackNetwork } from "@/lib/network/fallback";
 import { buildNetworkFromGtfs } from "@/lib/network/gtfs";
 import { findLastDayConnection, findNightOptions } from "@/lib/network/night";
 import { DEFAULT_ROUTE_OPTIONS, findConnections, indexNetwork } from "@/lib/network/router";
+import { connectionsQuery, runConnections } from "@/lib/network/queries";
 import { pragueMidnight } from "@/lib/time";
 
 const idx = indexNetwork(buildFallbackNetwork());
@@ -271,5 +272,30 @@ describe("start z více zastávek", () => {
   it("na vedlejší zastávku nestihneš dojít → jen hlavní", () => {
     const res = findConnections(net, "A", stops[2], { ...opts, extraOrigins: [{ id: "B", fromMs: base + 486 * 60_000, walkMin: 16, shiftMin: 16 }] });
     expect(res.every((c) => c.legs[0].fromStopId === "A")).toBe(true);
+  });
+});
+
+describe("uložené zastávky místa (Domov se dvěma zastávkami)", () => {
+  // A u domu, B 1,1 km daleko (mimo běžné okolí 600 m), z B jede rychlá linka
+  const stops = [
+    { id: "A", name: "A", lat: 49.1, lon: 16.5, modes: ["tram" as const], lines: [] },
+    { id: "B", name: "B", lat: 49.11, lon: 16.5, modes: ["bus" as const], lines: [] },
+    { id: "T", name: "T", lat: 49.2, lon: 16.5, modes: ["tram" as const], lines: [] },
+  ];
+  const pat = (id: string, seq: number[], offsets: number[], times: number[]) => ({
+    id, line: id, mode: "tram" as const, night: false, headsign: "T", stops: seq, offsets, platforms: seq.map(() => -1), times: { wd: times, sat: times, sun: times },
+  });
+  const net = indexNetwork({ source: "fallback", generatedAt: "", origin: "t", stops, platforms: [], patterns: [pat("1", [0, 2], [0, 60], [490]), pat("2", [1, 2], [0, 10], [505])] } as never);
+  const at = pragueMidnight(wedMorning) + 480 * 60_000;
+  const q = (extra: Record<string, string>) => connectionsQuery.parse({ from: "A", toLat: "49.2", toLon: "16.5", at: String(at), fromLat: "49.1", fromLon: "16.5", ...extra });
+
+  it("bez uložených zastávek hledá jen z okolí", () => {
+    const r = runConnections(net, q({}), at)!;
+    expect(r.connections.every((c) => c.legs[0].fromStopId === "A")).toBe(true);
+  });
+  it("s uloženými zastávkami hledá z obou najednou a vybere lepší", () => {
+    const r = runConnections(net, q({ fromStops: "A,B" }), at)!;
+    expect(r.connections[0].legs[0].fromStopId).toBe("B");
+    expect(r.connections[0].originWalkMin).toBeGreaterThan(10);
   });
 });

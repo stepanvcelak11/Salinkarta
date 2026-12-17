@@ -11,6 +11,8 @@ export interface PickedPlace extends LatLon {
   name: string;
   /** ID zastávky, pokud bylo vybráno ze zastávek */
   stopId?: string;
+  /** zastávky uložené u místa (Domov: šalina i autobus) – hledá se do / ze všech */
+  stopIds?: string[];
 }
 
 const norm = (s: string) =>
