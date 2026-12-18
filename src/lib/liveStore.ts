@@ -35,8 +35,11 @@ function setSource(s: VehicleSource) {
   sourceListeners.forEach((l) => l(s));
 }
 
+/** Kód vozů podle jízdního řádu – přednačíst, dokud je signál (stejný import = stejný soubor v mezipaměti). */
+export const loadScheduleCode = () => Promise.all([import("./offline/timetable"), import("./offline/scheduleVehicles")]);
+
 async function scheduleTick() {
-  const [{ loadOfflineIndex, loadShapes }, { scheduledVehicles }] = await Promise.all([import("./offline/timetable"), import("./offline/scheduleVehicles")]);
+  const [{ loadOfflineIndex, loadShapes }, { scheduledVehicles }] = await loadScheduleCode();
   const [idx, shapes] = await Promise.all([loadOfflineIndex(), loadShapes()]);
   if (!idx || !schedTimer) return;
   const list = scheduledVehicles(idx, shapes, Date.now());

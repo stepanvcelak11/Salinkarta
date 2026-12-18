@@ -7,6 +7,12 @@ export const profileFor = (mode: Mode): GeomProfile => (mode === "tram" ? "tram"
 
 const cache = new Map<string, Promise<LatLon[] | null>>();
 
+/** Výpočet tras v telefonu – přednačíst, dokud je signál (stejný import = stejný soubor v mezipaměti). */
+export const loadLocalGeometry = () => import("./localGeometry");
+
+/** Bez signálu (server neodpoví): spočítat trasu v telefonu z uložených dlaždic mapy. */
+const local = (profile: GeomProfile, pts: LatLon[]) => loadLocalGeometry().then((m) => m.localRoute(profile, pts)).catch(() => null);
+
 export function fetchGeometry(profile: GeomProfile, pts: LatLon[]): Promise<LatLon[] | null> {
   if (pts.length < 2) return Promise.resolve(null);
   const q = pts.map((p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join(";");
@@ -14,9 +20,16 @@ export function fetchGeometry(profile: GeomProfile, pts: LatLon[]): Promise<LatL
   let hit = cache.get(key);
   if (!hit) {
     hit = fetch(`/api/geometry?p=${profile}&pts=${encodeURIComponent(q)}`)
-      .then((r) => (r.ok ? (r.json() as Promise<{ path: [number, number][]; matched: number }>) : null))
-      .then((b) => (b && b.matched > 0 ? b.path.map(([lat, lon]) => ({ lat, lon })) : null))
-      .catch(() => null);
+      .then(async (r) => {
+        if (!r.ok) return local(profile, pts);
+        const b = (await r.json()) as { path: [number, number][]; matched: number };
+        if (b.matched <= 0) return null;
+        const path = b.path.map(([lat, lon]) => ({ lat, lon }));
+        // pěší trasa: dlaždice kolem ní do telefonu, ať jde přepočítat i bez signálu
+        if (profile === "walk") loadLocalGeometry().then((m) => m.warmTiles(path)).catch(() => {});
+        return path;
+      })
+      .catch(() => local(profile, pts));
     hit.then((v) => v === null && cache.delete(key));
     cache.set(key, hit);
   }
