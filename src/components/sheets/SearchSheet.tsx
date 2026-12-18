@@ -400,7 +400,8 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
           </p>
         )}
         {arriveAt !== null && results && results.length > 0 && (() => {
-          const last = results[results.length - 1];
+          // doporučení = nejpozdější odjezd (server je řadí od něj)
+          const last = results.reduce((a, b) => (b.departure > a.departure ? b : a));
           const leave = last.departure - (last.originWalkMin ?? originWalk) * 60_000;
           return (
             <div className="rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-700 p-4 text-white shadow-card">

@@ -16,6 +16,10 @@ const outArg = process.argv.indexOf("--out");
 const url = process.env.GTFS_URL || "https://kordis-jmk.cz/gtfs/gtfs.zip";
 const out = outArg > 0 ? path.resolve(process.argv[outArg + 1]) : path.join(process.cwd(), "data", "network.gtfs.json");
 
+/** Brněnská MHD má ~590 zastávek a ~3700 vzorů tras – méně znamená vadný feed. */
+const MIN_STOPS = 300;
+const MIN_PATTERNS = 1000;
+
 async function load(): Promise<{ zip: Uint8Array; origin: string }> {
   if (fileArg > 0) {
     const file = path.resolve(process.argv[fileArg + 1]);
@@ -39,6 +43,11 @@ async function main() {
     const { zip, origin } = await load();
     console.log(`[gtfs] staženo ${(zip.length / 1e6).toFixed(1)} MB, zpracovávám…`);
     const network = buildNetworkFromGtfs(zip, { origin });
+    // rozbitý feed (např. KORDIS v prosinci 2026 vydal GTFS bez trips.txt → 0 zastávek)
+    // nesmí přepsat funkční data – jinak by aplikace spadla na záložní model se 57 zastávkami
+    if (network.stops.length < MIN_STOPS || network.patterns.length < MIN_PATTERNS) {
+      throw new Error(`feed vypadá rozbitě (${network.stops.length} zastávek, ${network.patterns.length} vzorů tras) – ponechávám stávající data`);
+    }
     await fs.mkdir(path.dirname(out), { recursive: true });
     await fs.writeFile(out, JSON.stringify(network));
     const size = (await fs.stat(out)).size;

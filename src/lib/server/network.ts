@@ -18,10 +18,15 @@ let current: NetworkIndex | null = null;
 let loading: Promise<NetworkIndex> | null = null;
 let rebuilding: Promise<void> | null = null;
 let enriched = false;
+/** poslední pokus o obnovu z GTFS – po neúspěchu nezkoušet při každém dotazu (10 MB stahování) */
+let lastAttempt = 0;
+const RETRY_MS = 6 * 3600_000;
 
 function valid(data: unknown): data is NetworkData {
   const d = data as NetworkData;
-  return !!d && Array.isArray(d.stops) && Array.isArray(d.patterns) && Array.isArray(d.platforms) && d.stops.length > 0 && d.patterns.length > 0;
+  if (!d || !Array.isArray(d.stops) || !Array.isArray(d.patterns) || !Array.isArray(d.platforms)) return false;
+  // jízdní řád z GTFS musí mít rozumnou velikost (vadný feed = pár zastávek nebo nic)
+  return d.source === "gtfs" ? d.stops.length >= 300 && d.patterns.length >= 1000 : d.stops.length > 0 && d.patterns.length > 0;
 }
 
 async function readJson(file: string): Promise<{ data: NetworkData; mtime: number } | null> {
@@ -48,6 +53,7 @@ async function rebuildFromGtfs(): Promise<void> {
   const res = await fetchWithTimeout(url, 120_000, { headers: { Accept: "application/zip" } });
   const zip = new Uint8Array(await res.arrayBuffer());
   const data = buildNetworkFromGtfs(zip, { origin: url });
+  if (!valid(data)) throw new Error(`vadný feed (${(data as NetworkData).stops.length} zastávek) – zůstávají stávající data`);
   await fs.writeFile(RUNTIME_CACHE, JSON.stringify(data)).catch(() => undefined);
   current = indexNetwork(data);
   enriched = false;
@@ -72,7 +78,8 @@ export async function getNetwork(): Promise<{ index: NetworkIndex; refresh: Prom
     loading = null;
   }
   let refresh: Promise<void> | null = null;
-  if (needsRebuild(current) && !rebuilding) {
+  if (needsRebuild(current) && !rebuilding && Date.now() - lastAttempt > (current.data.source === "gtfs" ? RETRY_MS : 30 * 60_000)) {
+    lastAttempt = Date.now();
     rebuilding = rebuildFromGtfs()
       .catch((err) => console.warn("[BrnoGo] GTFS za běhu selhal:", (err as Error).message))
       .finally(() => {

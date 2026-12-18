@@ -64,7 +64,8 @@ function runArriveBy(index: NetworkIndex, q: ConnectionsQuery, arriveBy: number,
     for (const c of r.connections) if (c.arrival <= arriveBy) found.set(c.id, c);
     if (found.size >= want || from === nowMs) break;
   }
-  const connections = [...found.values()].sort((a, b) => b.departure - a.departure).slice(0, want).sort((a, b) => a.departure - b.departure);
+  // nejpozdější odjezd nahoře – to je doporučení („vyraz nejpozději v…“), dřívější jsou rezerva
+  const connections = [...found.values()].sort((a, b) => b.departure - a.departure || a.arrival - b.arrival).slice(0, want);
   return {
     ...first!,
     now: nowMs,
