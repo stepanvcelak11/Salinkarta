@@ -1,5 +1,6 @@
 "use client";
 
+import { offlineWhy } from "@/lib/offline/lazy";
 import { Footprints, RefreshCw, WifiOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useMapPrefs } from "../MapPrefs";
@@ -131,7 +132,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, origi
         )}
         {offline && (
           <p className="flex items-center gap-2 rounded-xl bg-card-2 p-3 text-sm text-muted">
-            <WifiOff className="h-4 w-4 shrink-0" /> Bez signálu – spoje počítám z jízdního řádu uloženého v telefonu (bez živých zpoždění).
+            <WifiOff className="h-4 w-4 shrink-0" /> {offlineWhy()} – spoje počítám z jízdního řádu uloženého v telefonu (bez živých zpoždění).
           </p>
         )}
         {data && destination && user && (() => {

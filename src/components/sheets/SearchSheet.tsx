@@ -1,5 +1,6 @@
 "use client";
 
+import { offlineWhy } from "@/lib/offline/lazy";
 import { ArrowUpDown, CalendarClock, ChevronDown, Flag, History, Map as MapIcon, Search, Star, WifiOff } from "lucide-react";
 import { loadRecent, pushRecent, type RecentPlace } from "@/lib/recentPlaces";
 import { fetchApi } from "@/lib/apiFetch";
@@ -396,11 +397,11 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
         {error && <p className="card p-4 text-sm text-muted">{error}</p>}
         {offlineRes && results && (
           <p className="flex items-center gap-2 rounded-xl bg-card-2 p-3 text-sm text-muted">
-            <WifiOff className="h-4 w-4 shrink-0" /> Bez signálu – spoje z jízdního řádu v telefonu.
+            <WifiOff className="h-4 w-4 shrink-0" /> {offlineWhy()} – spoje z jízdního řádu v telefonu.
           </p>
         )}
         {results && results.length > 0 && serviceNote(results[0].departure) && (
-          <p className="rounded-xl bg-warn/10 px-3 py-2 text-[13px] font-medium">{serviceNote(results[0].departure)}</p>
+          <p role="note" className="rounded-xl bg-warn/10 px-3 py-2 text-[13px] font-medium">{serviceNote(results[0].departure)}</p>
         )}
         {arriveAt !== null && results && results.length > 0 && (() => {
           // doporučení = nejpozdější odjezd (server je řadí od něj)

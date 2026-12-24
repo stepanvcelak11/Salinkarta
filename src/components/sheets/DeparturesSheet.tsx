@@ -51,7 +51,7 @@ export function DeparturesSheet({ open, onClose, stop, now, onBoard, delays = nu
         </div>
       }
     >
-      {serviceNote(now) && <p className="mb-3 flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-[13px] font-medium"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-warn" /> {serviceNote(now)}</p>}
+      {serviceNote(now) && <p role="note" className="mb-3 flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-[13px] font-medium"><CalendarDays aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warn" /> {serviceNote(now)}</p>}
       {lines.length > 1 && (
         <div className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
           <button type="button" onClick={() => setLine("all")} className={`chip shrink-0 py-1.5 ${line === "all" ? "bg-ink text-bg" : "bg-card-2 text-muted"}`}>

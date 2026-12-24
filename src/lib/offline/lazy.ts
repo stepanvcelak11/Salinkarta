@@ -33,3 +33,6 @@ const load = loadTimetable;
 export const offlineAnswer = (url: string): Promise<unknown | null> => (canAnswerOffline(url) ? load().then((m) => m.offlineAnswer(url)) : Promise.resolve(null));
 export const prefetchOffline = (force = false) => load().then((m) => m.prefetchOffline(force));
 export const prefetchTiles = (places: LatLon[], force = false) => load().then((m) => m.prefetchTiles(places, force));
+
+/** Proč počítáme v telefonu: telefon je bez signálu, nebo jen neodpovídá server. */
+export const offlineWhy = () => (typeof navigator !== "undefined" && navigator.onLine === false ? "Bez signálu" : "Slabý signál nebo nedostupný server");
