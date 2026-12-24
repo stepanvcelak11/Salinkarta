@@ -46,16 +46,23 @@ export function useApi<T>(url: string | null, refreshMs?: number, keepKey?: stri
     const local = async (): Promise<boolean> => {
       if (!computable) return false;
       const body = await offlineAnswer(url).catch(() => null);
-      if (!body || ctrl.signal.aborted) return false;
+      if (!body || (ctrl.signal.aborted && !timedOut)) return false;
       setData(body as T);
       setError(null);
       setOffline(true);
       return true;
     };
+    // pomalá síť: po 12 s požadavek zrušit (a zkusit odpověď z telefonu), ať se netočí donekonečna
+    let timedOut = false;
+    const slow = window.setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, 12_000);
     const run = async () => {
       if (computable && typeof navigator !== "undefined" && navigator.onLine === false && (await local())) return;
       try {
         const res = await fetch(url, { signal: ctrl.signal });
+        window.clearTimeout(slow);
         const stale = res.headers.get("X-BrnoGo-Offline") === "1";
         // stará odpověď z mezipaměti by ukazovala už odjeté spoje – raději spočítat čerstvě
         if ((stale || res.status === 503) && (await local())) return;
@@ -66,15 +73,23 @@ export function useApi<T>(url: string | null, refreshMs?: number, keepKey?: stri
         setOffline(stale);
       } catch (e) {
         const err = e as Error;
-        if (err.name === "AbortError") return;
+        if (err.name === "AbortError" && !timedOut) return;
         if (await local()) return;
+        if (timedOut) {
+          setError("Síť je moc pomalá – zkus Obnovit.");
+          return;
+        }
         setError(err.message === "Failed to fetch" ? "Nepodařilo se spojit se serverem." : err.message);
       }
     };
     run().finally(() => {
-      if (!ctrl.signal.aborted) setLoading(false);
+      window.clearTimeout(slow);
+      if (!ctrl.signal.aborted || timedOut) setLoading(false);
     });
-    return () => ctrl.abort();
+    return () => {
+      window.clearTimeout(slow);
+      ctrl.abort();
+    };
     // keepKey se čte jen při změně URL, proto není v závislostech
   }, [url, nonce]);
 
