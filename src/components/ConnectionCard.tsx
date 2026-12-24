@@ -107,7 +107,7 @@ function Timeline({ connection, target }: { connection: Connection; target?: (La
               <div className="flex items-center gap-2 py-1.5 pl-[7px] text-xs text-muted">
                 <span className="h-6 border-l-2 border-dotted border-muted/60" aria-hidden />
                 <Footprints className="h-3.5 w-3.5" />
-                {prev.toStopName !== leg.fromStopName ? `pěšky na ${leg.fromStopName}` : "přestup"} · {Math.round((leg.departure - prev.arrival) / 60_000)} min
+                {prev.toStopName !== leg.fromStopName ? `pěšky na ${leg.fromStopName}` : prev.line === leg.line ? `vystup a počkej na další ${leg.line} směr ${leg.headsign}` : "přestup"} · {Math.round((leg.departure - prev.arrival) / 60_000)} min
               </div>
             )}
             <div className="flex gap-3">
