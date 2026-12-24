@@ -1,5 +1,6 @@
 "use client";
 
+import { normName, stopScore } from "@/lib/stopSearch";
 import { Check, LocateFixed, MapPin, Search, Star, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatDistance, haversine } from "@/lib/geo";
@@ -15,21 +16,8 @@ export interface PickedPlace extends LatLon {
   stopIds?: string[];
 }
 
-const norm = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-
-/** Skóre shody: začátek názvu > začátek slova > kdekoliv. */
-function score(name: string, q: string): number {
-  const n = norm(name);
-  if (n.startsWith(q)) return 3;
-  if (n.split(" ").some((w) => w.startsWith(q))) return 2;
-  return n.includes(q) ? 1 : 0;
-}
+const norm = normName;
+const score = stopScore;
 
 interface Props {
   label: string;
