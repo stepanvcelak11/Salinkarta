@@ -162,3 +162,13 @@ describe("sdílení míst", () => {
     expect(encodePlaces(places).length).toBeLessThan(400);
   });
 });
+
+describe("poznámka o svátečním provozu", () => {
+  it("Štědrý den, svátek, běžný den", async () => {
+    const { serviceNote } = await import("@/lib/time");
+    expect(serviceNote(Date.UTC(2026, 11, 24, 10))).toMatch(/Štědrý den/);
+    expect(serviceNote(Date.UTC(2026, 11, 25, 10))).toMatch(/nedělního/);
+    expect(serviceNote(Date.UTC(2027, 2, 29, 10))).toMatch(/nedělního/); // Velikonoční pondělí 2027
+    expect(serviceNote(Date.UTC(2026, 11, 22, 10))).toBeNull();
+  });
+});

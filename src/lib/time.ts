@@ -117,3 +117,13 @@ export function formatIn(minutes: number): string {
   const r = m % 60;
   return r === 0 ? `${h} h` : `${h} h ${r} min`;
 }
+
+/** Krátká poznámka o zvláštním provozu v daný den (svátky), jinak null. */
+export function serviceNote(epochMs: number): string | null {
+  const p = pragueParts(epochMs);
+  const md = `${p.month}-${p.day}`;
+  if (md === "12-24") return "Štědrý den – jezdí se podle zvláštního jízdního řádu, večer v menších intervalech.";
+  if (md === "12-31") return "Silvestr – jezdí se podle zvláštního jízdního řádu.";
+  if (isCzechHoliday(p.year, p.month, p.day)) return "Státní svátek – jezdí se podle nedělního jízdního řádu.";
+  return null;
+}

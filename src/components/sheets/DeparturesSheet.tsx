@@ -1,9 +1,9 @@
 "use client";
 
-import { Monitor, RefreshCw } from "lucide-react";
+import { CalendarDays, Monitor, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useApi } from "@/hooks/useApi";
-import { formatClock, formatIn } from "@/lib/time";
+import { formatClock, formatIn, serviceNote } from "@/lib/time";
 import type { DeparturesResponse, Stop } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
 import { LineBadge } from "../LineBadge";
@@ -51,6 +51,7 @@ export function DeparturesSheet({ open, onClose, stop, now, onBoard, delays = nu
         </div>
       }
     >
+      {serviceNote(now) && <p className="mb-3 flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-[13px] font-medium"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-warn" /> {serviceNote(now)}</p>}
       {lines.length > 1 && (
         <div className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
           <button type="button" onClick={() => setLine("all")} className={`chip shrink-0 py-1.5 ${line === "all" ? "bg-ink text-bg" : "bg-card-2 text-muted"}`}>
