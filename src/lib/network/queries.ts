@@ -55,10 +55,12 @@ function runArriveBy(index: NetworkIndex, q: ConnectionsQuery, arriveBy: number,
   const found = new Map<string, NonNullable<ReturnType<typeof runConnections>>["connections"][number]>();
   let first: ConnectionsResponse | null = null;
   // okna od cílového času dozadu: nejdřív se najdou nejpozdější spoje, které ještě stihnou
-  for (const back of [15, 25, 35, 50, 65, 85, 110, 140, 180, 230]) {
+  // jedno hledání samo projde odjezdy v hodině od začátku okna → okna po ~hodině se nepřekrývají
+  // (dřív až 10 hledání s okny po 10–50 min = stejné spoje počítané znovu a znovu)
+  for (const back of [40, 95, 150, 205, 260]) {
     // okno začíná nejdřív „teď“ (do minulosti nehledáme)
     const from = Math.max(nowMs, arriveBy - back * 60_000);
-    const r = runConnections(index, { ...q, arriveBy: undefined, limit: 8 }, from);
+    const r = runConnections(index, { ...q, arriveBy: undefined, limit: 12 }, from);
     if (!r) return null;
     first ??= r;
     for (const c of r.connections) if (c.arrival <= arriveBy) found.set(c.id, c);
