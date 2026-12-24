@@ -1,7 +1,6 @@
 "use client";
 
 import { Camera, Check, ClipboardPaste, Copy, Droplets, MapPin, Share2, Toilet } from "lucide-react";
-import QRCode from "qrcode";
 import { useEffect, useRef, useState } from "react";
 import { decodePlaces, extractCode, shareUrl } from "@/lib/share";
 import type { Amenity } from "@/lib/types";
@@ -14,7 +13,8 @@ export function ShareView({ places }: { places: Amenity[] }) {
 
   useEffect(() => {
     let alive = true;
-    QRCode.toDataURL(url, { margin: 1, width: 640, errorCorrectionLevel: "L", color: { dark: "#14171F", light: "#FFFFFF" } })
+    import("qrcode")
+      .then((m) => m.default.toDataURL(url, { margin: 1, width: 640, errorCorrectionLevel: "L", color: { dark: "#14171F", light: "#FFFFFF" } }))
       .then((d) => alive && setQr(d))
       .catch(() => alive && setQr(null));
     return () => {

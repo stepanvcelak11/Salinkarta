@@ -1,6 +1,6 @@
 "use client";
 
-import { canAnswerOffline, offlineAnswer } from "./offline/timetable";
+import { canAnswerOffline, offlineAnswer } from "./offline/lazy";
 
 /**
  * fetch JSON z API s náhradou bez signálu: spoje, odjezdy a dojezdovou mapu spočítá telefon

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { insideBuilding } from "@/lib/buildings";
 import { haversine } from "@/lib/geo";
 import type { LatLon } from "@/lib/types";
 
@@ -20,7 +19,8 @@ export function useIndoors(position: LatLon | null): boolean | null {
     last.current = position;
     const id = ++req.current;
     // starší dotaz (poloha se mezitím posunula) výsledek nepřepíše
-    void insideBuilding(position).then((v) => id === req.current && setIndoors(v));
+    // obrysy budov (dekodér dlaždic) až když je poloha – úvodní obrazovka se načte rychleji
+    void import("@/lib/buildings").then((m) => m.insideBuilding(position)).catch(() => null).then((v) => id === req.current && setIndoors(v));
   }, [position]);
   return indoors;
 }

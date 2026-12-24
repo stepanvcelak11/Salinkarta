@@ -10,23 +10,10 @@ import { connectionsQuery, departuresQuery, nightQuery, reachQuery, runConnectio
 import { indexNetwork, type NetworkIndex } from "../network/router";
 import type { LatLon } from "../types";
 
-const INFO_KEY = "brnogo.offline.v1";
-export interface OfflineInfo {
-  /** kdy byl jízdní řád vygenerovaný (z dat) */
-  generatedAt: string;
-  /** kdy si ho telefon naposledy stáhl */
-  savedAt: number;
-  patterns: number;
-  stops: number;
-}
+import { canAnswerOffline, type OfflineInfo } from "./lazy";
 
-export function offlineInfo(): OfflineInfo | null {
-  try {
-    return JSON.parse(localStorage.getItem(INFO_KEY) ?? "null");
-  } catch {
-    return null;
-  }
-}
+const INFO_KEY = "brnogo.offline.v1";
+export { offlineInfo, type OfflineInfo } from "./lazy";
 
 let indexP: Promise<NetworkIndex | null> | null = null;
 
@@ -97,8 +84,7 @@ export function prefetchOffline(force = false) {
 }
 
 // ---- odpovědi API bez sítě ----------------------------------------------------------------
-const OFFLINE_PATHS = ["/api/connections", "/api/departures", "/api/night", "/api/reach", "/api/stops", "/api/platforms"];
-export const canAnswerOffline = (url: string) => OFFLINE_PATHS.some((p) => url.startsWith(p));
+export { canAnswerOffline };
 
 /** Spočítá odpověď API z jízdního řádu v telefonu (null = nejde). */
 export async function offlineAnswer(url: string): Promise<unknown | null> {

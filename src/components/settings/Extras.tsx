@@ -1,11 +1,10 @@
 "use client";
 
 import { ArrowDown, ArrowUp, BellRing, Check, Copy, Download, EyeOff, Plus, QrCode, ScanLine, Share2, Smartphone, X } from "lucide-react";
-import QRCode from "qrcode";
 import { useEffect, useRef, useState } from "react";
 import { isPinStyle, meElement } from "@/lib/map/userMarker";
 import { backupUrl, decodeBackup, encodeBackup, extractBackup } from "@/lib/backup";
-import { offlineInfo, prefetchOffline, prefetchTiles, type OfflineInfo } from "@/lib/offline/timetable";
+import { offlineInfo, prefetchOffline, prefetchTiles, type OfflineInfo } from "@/lib/offline/lazy";
 import { askNotify, notifyPermission, type NotifyPermission } from "@/lib/notify";
 import { ACCENT_RGB, ACCENTS, HOME_BLOCKS, ME_COLORS, ME_DEFAULTS, ME_EMOJI, ME_STYLES, resolveMe, type MeColor, type MeCustom, type MeLook, type MeStyle, type Destination, type HomeBlock, type Settings } from "@/lib/settings";
 import type { Amenity } from "@/lib/types";
@@ -193,7 +192,8 @@ export function BackupPanel({ settings, places, onImport }: { settings: Settings
   useEffect(() => {
     if (mode !== "show") return;
     let alive = true;
-    QRCode.toDataURL(url, { margin: 1, width: 720, errorCorrectionLevel: "L", color: { dark: "#14171F", light: "#FFFFFF" } })
+    import("qrcode")
+      .then((m) => m.default.toDataURL(url, { margin: 1, width: 720, errorCorrectionLevel: "L", color: { dark: "#14171F", light: "#FFFFFF" } }))
       .then((d) => alive && setQr(d))
       .catch(() => alive && setQr(null));
     return () => {

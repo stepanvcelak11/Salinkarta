@@ -36,7 +36,7 @@ function setSource(s: VehicleSource) {
 }
 
 /** Kód vozů podle jízdního řádu – přednačíst, dokud je signál (stejný import = stejný soubor v mezipaměti). */
-export const loadScheduleCode = () => Promise.all([import("./offline/timetable"), import("./offline/scheduleVehicles")]);
+export const loadScheduleCode = () => Promise.all([import("./offline/lazy").then((m) => m.loadTimetable()), import("./offline/scheduleVehicles")]);
 
 async function scheduleTick() {
   const [{ loadOfflineIndex, loadShapes }, { scheduledVehicles }] = await loadScheduleCode();

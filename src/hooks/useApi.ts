@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { canAnswerOffline, offlineAnswer } from "@/lib/offline/timetable";
+import { canAnswerOffline, offlineAnswer } from "@/lib/offline/lazy";
 
 export interface ApiState<T> {
   data: T | null;

@@ -27,7 +27,7 @@ import { applyAppearance } from "@/lib/appearance";
 import { decodeBackup } from "@/lib/backup";
 import { useTrip } from "@/hooks/useTrip";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { prefetchOffline, prefetchTiles } from "@/lib/offline/timetable";
+import { prefetchOffline, prefetchTiles } from "@/lib/offline/lazy";
 import { rememberedWalk } from "@/lib/walkMemory";
 import { setStopNames } from "@/lib/stopNames";
 import type { DisruptionsResponse, StopsResponse, Weather } from "@/lib/types";
