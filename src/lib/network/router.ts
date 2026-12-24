@@ -633,6 +633,17 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
     return b;
   };
   const ends = (l: Label) => l.alightPos === idx.data.patterns[l.p].stops.length - 1;
+  /**
+   * Přestup na stejnou linku má smysl, jen když nový spoj nepokračuje stejně jako ten, ze kterého
+   * vystupuješ: spoj tu končí (zkrácený → další spoj dál), jede opačným směrem (popojet na
+   * otočku / k zastávce, kde jede zpět), nebo jinou větví. Vystoupit a počkat na další spoj
+   * stejným směrem je zbytečné.
+   */
+  const sameLineOk = (l: Label, m: number, pos: number) => {
+    if (ends(l)) return true;
+    const next = idx.data.patterns[l.p].stops[l.alightPos + 1];
+    return next !== idx.data.patterns[m].stops[pos + 1];
+  };
   const improve = (r: number, s: number, t: number) => {
     for (let q = r; q < maxRides && t < tau[q][s]; q++) tau[q][s] = t;
   };
@@ -771,13 +782,13 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
             let ready = Infinity;
             let bFrom = -1;
             let bInfo: TransferEstimate | null = null;
-            // na stejnou linku jen tam, kde spoj končí (zkrácený spoj → další spoj téže linky dál)
-            if (own && own.p !== m && (routes.lineId[own.p] !== ld || ends(own))) {
+            // na stejnou linku jen tam, kde to dává smysl (viz sameLineOk)
+            if (own && own.p !== m && (routes.lineId[own.p] !== ld || sameLineOk(own, m, pos))) {
               ready = rOwn;
               bFrom = s;
               bInfo = nOwn!.info;
             }
-            if (viaWalk && rWalk < ready && viaWalk.p !== m && (routes.lineId[viaWalk.p] !== ld || ends(viaWalk))) {
+            if (viaWalk && rWalk < ready && viaWalk.p !== m && (routes.lineId[viaWalk.p] !== ld || sameLineOk(viaWalk, m, pos))) {
               ready = rWalk;
               bFrom = w!.src;
               bInfo = nWalk!.info;
