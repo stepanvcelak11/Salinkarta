@@ -23,7 +23,8 @@ const MIN_PATTERNS = 1000;
 async function load(): Promise<{ zip: Uint8Array; origin: string }> {
   if (fileArg > 0) {
     const file = path.resolve(process.argv[fileArg + 1]);
-    return { zip: new Uint8Array(await fs.readFile(file)), origin: file };
+    // zdroj dat je pořád feed KORDIS (lokální soubor je jen jeho stažená kopie)
+    return { zip: new Uint8Array(await fs.readFile(file)), origin: url };
   }
   if (process.env.GTFS_SKIP === "1") throw new Error("GTFS_SKIP=1 – stahování přeskočeno");
   const ctrl = new AbortController();
