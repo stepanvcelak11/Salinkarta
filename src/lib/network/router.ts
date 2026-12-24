@@ -783,12 +783,15 @@ export function findConnections(idx: NetworkIndex, originId: string, target: Lat
             let bFrom = -1;
             let bInfo: TransferEstimate | null = null;
             // na stejnou linku jen tam, kde to dává smysl (viz sameLineOk)
-            if (own && own.p !== m && (routes.lineId[own.p] !== ld || sameLineOk(own, m, pos))) {
+            // stejná trasa znovu jen po konci spoje (okružní linky: konečná → další spoj od začátku)
+            if (own && (own.p !== m ? routes.lineId[own.p] !== ld || sameLineOk(own, m, pos) : ends(own))) {
               ready = rOwn;
               bFrom = s;
               bInfo = nOwn!.info;
             }
-            if (viaWalk && rWalk < ready && viaWalk.p !== m && (routes.lineId[viaWalk.p] !== ld || sameLineOk(viaWalk, m, pos))) {
+            // pěšky na jinou zastávku vždy – i na stejnou trasu (zkratka přes okruh: dojdeš dřív, než spoj objede smyčku)
+            if (viaWalk && rWalk < ready) {
+              // pěšky na jinou zastávku i na stejnou linku (např. dojít k zastávce jiné větve, kde jede dřív)
               ready = rWalk;
               bFrom = w!.src;
               bInfo = nWalk!.info;
