@@ -60,7 +60,7 @@ function runArriveBy(index: NetworkIndex, q: ConnectionsQuery, arriveBy: number,
   for (const back of [40, 95, 150, 205, 260]) {
     // okno začíná nejdřív „teď“ (do minulosti nehledáme)
     const from = Math.max(nowMs, arriveBy - back * 60_000);
-    const r = runConnections(index, { ...q, arriveBy: undefined, limit: 12 }, from);
+    const r = runConnections(index, { ...q, arriveBy: undefined, limit: 12 }, from, false);
     if (!r) return null;
     first ??= r;
     for (const c of r.connections) if (c.arrival <= arriveBy) found.set(c.id, c);
@@ -86,7 +86,7 @@ export function accessibleParams<T extends { transferMin: number; transferPenalt
 /** jak dávno odjeté spoje (podle jízdního řádu) se ještě hledají */
 export const RECENT_MS = 2 * 60_000;
 
-export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: number): ConnectionsResponse | null {
+export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: number, morning = true): ConnectionsResponse | null {
   if (q.arriveBy) return runArriveBy(index, q, q.arriveBy, q.at ?? nowMs);
   const { from, toLat, toLon, limit, speed, detour, style, toStops, fromLat, fromLon, originWalk, fromStops } = q;
   const styleParams = accessibleParams(TRAVEL_STYLE_PARAMS[style], q.acc === 1);
@@ -139,6 +139,16 @@ export function runConnections(index: NetworkIndex, q: ConnectionsQuery, nowMs: 
       });
   }
   const connections = findConnections(index, from, target, { ...routeOptions, extraOrigins });
+  // v noci nic nejede → najít první ranní spoje (hledá dál po 2,5 h, nejvýš ~10 h dopředu)
+  if (!connections.length && walkOnlyMin === null && morning) {
+    for (let k = 1; k <= 4; k++) {
+      const later = nowMs + k * 150 * 60_000;
+      const r = runConnections(index, { ...q, at: later }, later, false);
+      if (r?.connections.length) {
+        return { ...r, now: nowMs, message: `Teď nic nejede – první spoj odjíždí v ${new Date(r.connections[0].departure).toLocaleTimeString("cs-CZ", { hour: "numeric", minute: "2-digit", timeZone: "Europe/Prague" })}.` };
+      }
+    }
+  }
 
   return {
     source: index.data.source,

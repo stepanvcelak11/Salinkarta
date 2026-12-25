@@ -80,6 +80,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
   const [source, setSource] = useState<ConnectionsResponse["source"] | null>(null);
   const [loading, setLoading] = useState(false);
   const [offlineRes, setOfflineRes] = useState(false);
+  const [resNote, setResNote] = useState<string | null>(null);
   /** čas, do kdy chci být v cíli (pro výsledky v režimu „Být tam do“) */
   const [arriveAt, setArriveAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -184,6 +185,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
       const { body, ok, offline: off } = await fetchApi<ConnectionsResponse & { error?: string }>(`/api/connections?${params}`);
       if (!ok) throw new Error(body.error ?? "Hledání selhalo.");
       setOfflineRes(off);
+      if (!append) setResNote(body.connections.length ? (body.message ?? null) : null);
       setArriveAt(when === "arrive" && !append ? fromMs : append ? arriveAt : null);
       setSource(body.source);
       setResults((prev) => {
@@ -400,6 +402,7 @@ export function SearchSheet({ open, onClose, stops, position, currentStop, weigh
             <WifiOff className="h-4 w-4 shrink-0" /> {offlineWhy()} – spoje z jízdního řádu v telefonu.
           </p>
         )}
+        {results && results.length > 0 && resNote && <p role="note" className="rounded-xl bg-card-2 px-3 py-2 text-[13px] font-medium">{resNote}</p>}
         {results && results.length > 0 && serviceNote(results[0].departure) && (
           <p role="note" className="rounded-xl bg-warn/10 px-3 py-2 text-[13px] font-medium">{serviceNote(results[0].departure)}</p>
         )}
