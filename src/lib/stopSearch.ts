@@ -44,7 +44,6 @@ function fuzzyWord(q: string, w: string): boolean {
 const ALIAS: Record<string, string> = {
   hlavak: "hlavni nadrazi",
   hlavas: "hlavni nadrazi",
-  hlavni: "hlavni nadrazi",
   moravak: "moravske namesti",
   mendlak: "mendlovo namesti",
   malinak: "malinovskeho namesti",
@@ -66,7 +65,12 @@ export const expandAlias = (q: string) => ALIAS[q] ?? q;
  */
 export function stopScore(name: string, q: string): number {
   if (!q) return 0;
-  q = expandAlias(q);
+  // přezdívka výsledky jen přidá (zastávky „Hlavní“ a „Zvonařka“ existují i samostatně)
+  const a = expandAlias(q);
+  return a === q ? rawScore(name, q) : Math.max(rawScore(name, q), rawScore(name, a));
+}
+
+function rawScore(name: string, q: string): number {
   const n = normName(name);
   if (n.startsWith(q)) return 5;
   const words = n.split(" ");

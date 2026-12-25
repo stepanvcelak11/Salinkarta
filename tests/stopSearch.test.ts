@@ -39,3 +39,11 @@ describe("přezdívky zastávek", () => {
     expect(stopScore("Česká", normName("hlavák"))).toBe(0);
   });
 });
+
+describe("přezdívka nepřebije skutečnou zastávku", () => {
+  it("„zvonarka“ najde Zvonařku i ÚAN Zvonařka", () => {
+    expect(stopScore("Zvonařka", normName("zvonarka"))).toBe(5);
+    expect(stopScore("ÚAN Zvonařka", normName("zvonarka"))).toBe(5);
+    expect(stopScore("Hlavní", normName("hlavni"))).toBe(5);
+  });
+});
