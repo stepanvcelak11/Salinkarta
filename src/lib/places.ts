@@ -32,3 +32,19 @@ export const PRESET_TARGETS: Place[] = [
   { id: "t-bystrc", name: "Bystrc, Ečerova", lat: 49.21822, lon: 16.50916 },
   { id: "t-lesna", name: "Lesná, Čertova rokle", lat: 49.2264, lon: 16.62327 },
 ];
+
+/** Známá místa Brna – nabízí se jen při psaní (nejsou v rychlém seznamu); i s přezdívkami. */
+export const LANDMARKS: (Place & { alias?: string })[] = [
+  { id: "l-spilberk", name: "Hrad Špilberk", lat: 49.19483, lon: 16.59947, alias: "spilas" },
+  { id: "l-petrov", name: "Petrov (katedrála)", lat: 49.19103, lon: 16.60754 },
+  { id: "l-luzanky", name: "Park Lužánky", lat: 49.2073, lon: 16.6085 },
+  { id: "l-kravihora", name: "Kraví hora (hvězdárna)", lat: 49.20416, lon: 16.58388 },
+  { id: "l-zelnytrh", name: "Zelný trh", lat: 49.1918, lon: 16.6085, alias: "zelnak" },
+  { id: "l-mahenka", name: "Mahenovo divadlo", lat: 49.1945, lon: 16.6115, alias: "mahenka" },
+  { id: "l-janacek", name: "Janáčkovo divadlo", lat: 49.1993, lon: 16.6114, alias: "janacek" },
+  { id: "l-mendelu", name: "Mendelova univerzita", lat: 49.2105, lon: 16.6155, alias: "mendelu" },
+  { id: "l-fnbrno", name: "Fakultní nemocnice Brno (Bohunice)", lat: 49.1767, lon: 16.5706, alias: "fn" },
+  { id: "l-anna", name: "Nemocnice u sv. Anny", lat: 49.191, lon: 16.6, alias: "fnusa" },
+  { id: "l-prehrada", name: "Brněnská přehrada (přístaviště)", lat: 49.2306, lon: 16.517, alias: "prehrada" },
+  { id: "l-letiste", name: "Letiště Brno-Tuřany", lat: 49.1513, lon: 16.6944, alias: "letiste" },
+];

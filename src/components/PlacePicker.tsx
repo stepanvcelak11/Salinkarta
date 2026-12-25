@@ -4,7 +4,7 @@ import { normName, stopScore } from "@/lib/stopSearch";
 import { Check, LocateFixed, MapPin, Search, Star, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatDistance, haversine } from "@/lib/geo";
-import { PRESET_TARGETS } from "@/lib/places";
+import { LANDMARKS, PRESET_TARGETS } from "@/lib/places";
 import type { LatLon, Stop } from "@/lib/types";
 import { ModeIcons } from "./ModeIcon";
 
@@ -52,7 +52,11 @@ export function PlacePicker({ label, value, stops, position, onPick, stopsOnly =
         .filter((r) => r.s > 0)
         .sort((a, b) => b.s - a.s || a.x.name.localeCompare(b.x.name, "cs"))
         .map((r) => r.x);
-    return { presets: rank(presets).slice(0, 4), stops: rank(stopItems).slice(0, 12) };
+    // známá místa jen při psaní, i podle přezdívky („Špilas“, „Mahenka“)
+    const marks = stopsOnly ? [] : LANDMARKS.filter((l) => l.alias && norm(l.alias).startsWith(nq) && nq.length >= 3).map((p) => ({ key: p.id, name: p.name, lat: p.lat, lon: p.lon, stop: null as Stop | null }));
+    const named = stopsOnly ? [] : rank(LANDMARKS.map((p) => ({ key: p.id, name: p.name, lat: p.lat, lon: p.lon, stop: null as Stop | null })));
+    const places = [...marks, ...named.filter((n) => !marks.some((m) => m.key === n.key)), ...rank(presets)];
+    return { presets: places.slice(0, 5), stops: rank(stopItems).slice(0, 12) };
   }, [q, stops, stopsOnly]);
 
   // bez psaní: 5 nejbližších zastávek podle GPS (nejrychlejší výběr „odkud“)
