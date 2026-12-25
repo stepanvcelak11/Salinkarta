@@ -29,3 +29,13 @@ describe("hledání zastávek", () => {
     expect(stopScore("Semilasso", "xyzq")).toBe(0);
   });
 });
+
+describe("přezdívky zastávek", () => {
+  it("hlavák, Moravák a Mendlák najdou oficiální název", async () => {
+    const { stopScore, normName } = await import("@/lib/stopSearch");
+    expect(stopScore("Hlavní nádraží", normName("hlavák"))).toBe(5);
+    expect(stopScore("Moravské náměstí", normName("Moravák"))).toBe(5);
+    expect(stopScore("Mendlovo náměstí", normName("mendlák"))).toBe(5);
+    expect(stopScore("Česká", normName("hlavák"))).toBe(0);
+  });
+});

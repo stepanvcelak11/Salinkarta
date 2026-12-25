@@ -40,12 +40,33 @@ function fuzzyWord(q: string, w: string): boolean {
   return false;
 }
 
+/** brněnské přezdívky zastávek (normalizované) → začátek oficiálního názvu */
+const ALIAS: Record<string, string> = {
+  hlavak: "hlavni nadrazi",
+  hlavas: "hlavni nadrazi",
+  hlavni: "hlavni nadrazi",
+  moravak: "moravske namesti",
+  mendlak: "mendlovo namesti",
+  malinak: "malinovskeho namesti",
+  svobodak: "namesti svobody",
+  zvonarka: "uan zvonarka",
+  semilaso: "semilasso",
+  krpole: "kralovo pole",
+  kp: "kralovo pole",
+  bohunice: "nemocnice bohunice",
+  kampus: "univerzitni kampus",
+};
+
+/** Přezdívka („hlavák“, „Moravák“, „Mendlák“) → oficiální název, jinak dotaz beze změny. */
+export const expandAlias = (q: string) => ALIAS[q] ?? q;
+
 /**
  * Skóre shody názvu s dotazem (už normalizovaným přes normName); 0 = neodpovídá.
  * 5 začátek názvu · 4 všechna slova dotazu jako začátky slov · 2 kdekoliv · 1 s překlepem
  */
 export function stopScore(name: string, q: string): number {
   if (!q) return 0;
+  q = expandAlias(q);
   const n = normName(name);
   if (n.startsWith(q)) return 5;
   const words = n.split(" ");
