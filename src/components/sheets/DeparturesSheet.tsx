@@ -51,6 +51,9 @@ export function DeparturesSheet({ open, onClose, stop, now, onBoard, delays = nu
         </div>
       }
     >
+      {live[0] && live[0].expected - now > 100 * 60_000 && (
+        <p role="note" className="mb-3 rounded-xl bg-card-2 px-3 py-2 text-[13px] font-medium">Teď odsud nic nejede – nejbližší odjezd v {formatClock(live[0].expected)} (za {formatIn((live[0].expected - now) / 60_000)}).</p>
+      )}
       {serviceNote(now) && <p role="note" className="mb-3 flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-[13px] font-medium"><CalendarDays aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warn" /> {serviceNote(now)}</p>}
       {lines.length > 1 && (
         <div className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1">

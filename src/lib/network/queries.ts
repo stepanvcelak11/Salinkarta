@@ -160,7 +160,10 @@ export const departuresQuery = z.object({
 export function runDepartures(index: NetworkIndex, q: z.infer<typeof departuresQuery>, nowMs: number): DeparturesResponse | null {
   const i = index.byId.get(q.stop);
   if (i === undefined) return null;
-  return { source: index.data.source, now: nowMs, stop: index.data.stops[i], departures: departuresFrom(index, q.stop, nowMs - 60_000, q.horizon, q.limit) };
+  let departures = departuresFrom(index, q.stop, nowMs - 60_000, q.horizon, q.limit);
+  // v noci / o víkendu na okraji města nic nejede → ukázat aspoň nejbližší ranní odjezdy, ne prázdnou tabuli
+  if (!departures.length) departures = departuresFrom(index, q.stop, nowMs - 60_000, 18 * 60, Math.min(q.limit, 6));
+  return { source: index.data.source, now: nowMs, stop: index.data.stops[i], departures };
 }
 
 export const nightQuery = z.object({
