@@ -157,6 +157,7 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, origi
             <p className="mt-1 text-muted">{error}</p>
           </div>
         )}
+        {data && data.connections.length > 0 && data.message && <p role="note" className="rounded-xl bg-warn/10 px-3 py-2 text-[13px] font-medium">{data.message}</p>}
         {data && (() => {
           // co už nestihneš, jde na konec (ztlumeně) – nahoře má být spoj, na který opravdu jdeš
           const walkFor = (c: (typeof data.connections)[number]) => (c.originWalkMin !== undefined ? c.originWalkMin + exitBufferMin : walkMin);
@@ -198,7 +199,6 @@ export function ConnectionsSheet({ open, onClose, destination, stop, user, origi
           ));
         })()}
         {data && data.connections.length === 0 && data.message && <p className="card p-4 text-sm text-muted">{data.message}</p>}
-        {data && data.connections.length > 0 && data.message && <p role="note" className="rounded-xl bg-card-2 px-3 py-2 text-[13px] font-medium">{data.message}</p>}
         {data && <SourceNote source={data.source} />}
       </div>
     </BottomSheet>
