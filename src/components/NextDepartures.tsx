@@ -72,7 +72,7 @@ export function NextDepartures({ stop, now, delays, max = 5, onAll, title = "Odj
                   <span className="flex items-center gap-2 text-[11px] text-muted">
                     {g.platform && <span>nást. {g.platform}</span>}
                     <LiveDot delay={a.delayMin} />
-                    {a.delayMin !== null && a.delayMin >= 1 && <span className="line-through opacity-70">{formatClock(a.departure)}</span>}
+                    {a.delayMin !== null && a.delayMin >= 1 && <span className="line-through">{formatClock(a.departure)}</span>}
                   </span>
                 </span>
                 <span className="shrink-0 text-right">

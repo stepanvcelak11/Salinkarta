@@ -534,7 +534,7 @@ export function BrnoGoApp() {
             type="button"
             onClick={() => setSheet("searchMap")}
             className="flex shrink-0 items-center gap-1.5 border-l border-line/70 px-3.5 text-xs font-bold text-accent transition active:bg-card-2"
-            aria-label="Vybrat cíl na mapě"
+            aria-label="Mapa – vybrat cíl na mapě"
           >
             <MapIcon className="h-5 w-5" /> Mapa
           </button>

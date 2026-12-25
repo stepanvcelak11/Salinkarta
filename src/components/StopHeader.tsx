@@ -50,13 +50,13 @@ export function StopHeader({ selected, alternatives, isManual, atStopP = null, h
             type="button"
             onClick={onLocationClick}
             className={`chip ${locationProblem ? "bg-accent/15 text-accent" : "bg-card-2/80 text-muted"}`}
-            aria-label="Změnit polohu"
+            aria-label={`${locationLabel} – změnit polohu`}
           >
             {locationProblem ? <MapPin className="h-3.5 w-3.5" /> : <LocateFixed className="h-3.5 w-3.5" />}
             {locationLabel}
           </button>
           {isManual && (
-            <button type="button" onClick={onAuto} className="chip bg-card-2/80 text-muted" aria-label="Vrátit automatický výběr zastávky">
+            <button type="button" onClick={onAuto} className="chip bg-card-2/80 text-muted" aria-label="Automaticky – vrátit automatický výběr zastávky">
               <RotateCcw className="h-3.5 w-3.5" /> Automaticky
             </button>
           )}
@@ -77,12 +77,12 @@ export function StopHeader({ selected, alternatives, isManual, atStopP = null, h
               </div>
               <div className="flex shrink-0 gap-1.5">
                 {on3d && (
-                  <button type="button" onClick={on3d} className="flex flex-col items-center gap-0.5 rounded-xl bg-card/80 px-2.5 py-1.5 text-[11px] font-bold text-ink shadow-sm active:scale-95" aria-label="Zastávka ve 3D">
+                  <button type="button" onClick={on3d} className="flex flex-col items-center gap-0.5 rounded-xl bg-card/80 px-2.5 py-1.5 text-[11px] font-bold text-ink shadow-sm active:scale-95" aria-label="3D – zastávka ve 3D">
                     <Box className="h-4 w-4 text-trolley" />
                     3D
                   </button>
                 )}
-                <button type="button" onClick={onDepartures} className="flex flex-col items-center gap-0.5 rounded-xl bg-card/80 px-2.5 py-1.5 text-[11px] font-bold text-ink shadow-sm active:scale-95" aria-label="Odjezdová tabule">
+                <button type="button" onClick={onDepartures} className="flex flex-col items-center gap-0.5 rounded-xl bg-card/80 px-2.5 py-1.5 text-[11px] font-bold text-ink shadow-sm active:scale-95" aria-label="Odjezdy – odjezdová tabule">
                   <Clock3 className="h-4 w-4 text-accent" />
                   Odjezdy
                 </button>

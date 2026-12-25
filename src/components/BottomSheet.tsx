@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useId } from "react";
 import { createPortal } from "react-dom";
 
 interface Props {
@@ -21,6 +21,7 @@ const EASE = "cubic-bezier(.32,.72,0,1)";
 
 /** Bottom-sheet panel s animací, zavřením tažením dolů, klávesou Esc a klepnutím do pozadí. */
 export function BottomSheet({ open, onClose, title, subtitle, children, footer, tall }: Props) {
+  const titleId = useId();
   const [mounted, setMounted] = useState(open);
   const [visible, setVisible] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -127,7 +128,7 @@ export function BottomSheet({ open, onClose, title, subtitle, children, footer, 
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={typeof title === "string" ? title : undefined}
+        aria-labelledby={titleId}
         tabIndex={-1}
         className={`absolute inset-x-0 bottom-0 mx-auto flex w-full max-w-xl flex-col rounded-t-3xl bg-bg shadow-sheet outline-none [@media(orientation:landscape)_and_(max-height:600px)]:max-w-3xl ${tall ? "h-[92dvh] [@media(max-height:600px)]:h-[calc(100dvh-0.5rem)]" : "max-h-[88dvh] [@media(max-height:600px)]:max-h-[calc(100dvh-0.5rem)]"}`}
         style={{
@@ -139,7 +140,7 @@ export function BottomSheet({ open, onClose, title, subtitle, children, footer, 
           <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line" aria-hidden />
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <h2 className="text-lg font-extrabold leading-tight tracking-tight">{title}</h2>
+              <h2 id={titleId} className="text-lg font-extrabold leading-tight tracking-tight">{title}</h2>
               {subtitle && <div className="mt-0.5 text-sm text-muted">{subtitle}</div>}
             </div>
             <button type="button" onClick={onClose} className="btn-soft h-9 min-h-0 w-9 shrink-0 rounded-full px-0" aria-label="Zavřít">

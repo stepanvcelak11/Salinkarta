@@ -12,7 +12,6 @@ export function DisruptionBanner({ items, onOpen }: { items: Disruption[]; onOpe
       type="button"
       onClick={onOpen}
       className="flex w-full animate-fade-in items-center gap-3 rounded-2xl bg-warn/15 px-3 py-2.5 text-left ring-1 ring-warn/30 transition active:scale-[.99]"
-      aria-label="Zobrazit mimořádnosti"
     >
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-warn text-black">
         <AlertTriangle className="h-4 w-4" />
