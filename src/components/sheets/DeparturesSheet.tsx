@@ -37,7 +37,7 @@ export function DeparturesSheet({ open, onClose, stop, now, onBoard, delays = nu
       onClose={onClose}
       tall
       title={stop ? `Odjezdy · ${stop.name}` : "Odjezdy"}
-      subtitle={delays ? "Nejbližší 2 hodiny · zpoždění živě podle poloh vozů" : "Podle jízdního řádu na nejbližší 2 hodiny"}
+      subtitle={live[0] && live[0].expected - now > 100 * 60_000 ? "Nejbližší odjezdy podle jízdního řádu" : delays ? "Nejbližší 2 hodiny · zpoždění živě podle poloh vozů" : "Podle jízdního řádu na nejbližší 2 hodiny"}
       footer={
         <div className="flex gap-2">
           <button type="button" className="btn-soft flex-1" onClick={reload} disabled={loading}>
