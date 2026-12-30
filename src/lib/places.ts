@@ -45,6 +45,6 @@ export const LANDMARKS: (Place & { alias?: string })[] = [
   { id: "l-mendelu", name: "Mendelova univerzita", lat: 49.2105, lon: 16.6155, alias: "mendelu" },
   { id: "l-fnbrno", name: "Fakultní nemocnice Brno (Bohunice)", lat: 49.1767, lon: 16.5706, alias: "fn" },
   { id: "l-anna", name: "Nemocnice u sv. Anny", lat: 49.191, lon: 16.6, alias: "fnusa" },
-  { id: "l-prehrada", name: "Brněnská přehrada (přístaviště)", lat: 49.2306, lon: 16.517, alias: "prehrada" },
-  { id: "l-letiste", name: "Letiště Brno-Tuřany", lat: 49.1513, lon: 16.6944, alias: "letiste" },
+  { id: "l-prehrada", name: "Brněnská přehrada (přístaviště)", lat: 49.22823, lon: 16.52230, alias: "prehrada" },
+  { id: "l-letiste", name: "Letiště Brno-Tuřany", lat: 49.15483, lon: 16.69244, alias: "letiste" },
 ];
