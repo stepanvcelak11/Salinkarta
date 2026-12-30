@@ -64,7 +64,7 @@ interface Props {
   /** síť linek MHD: 1 = plně, menší = ztlumeně (např. pod vyznačeným spojem), 0 = vůbec */
   linesOpacity?: number;
   label: string;
-  role?: "img" | "application";
+  role?: "region" | "application";
   onReady?: (ctx: ReadyCtx) => void | (() => void);
   /** živé polohy vozů MHD (true = všechny městské linky) */
   liveVehicles?: LiveLayerOptions | boolean;
@@ -98,7 +98,7 @@ function add3dBuildings(map: MlMap, variant: MapVariant) {
  * Vektorová mapa (MapLibre, dlaždice z /api/tiles) ve stylu AR Geodetu, doladěná pro MHD.
  * Den/noc podle motivu systému, přepínač 2D/3D, vlastní body (WC, pítka, parkoviště…).
  */
-export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZoom = 17, padding = 32, stops, user, points, focusId, onPointClick, toggle3d = true, linesOpacity = 1, label, role = "img", onReady, liveVehicles = false, children }: Props) {
+export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZoom = 17, padding = 32, stops, user, points, focusId, onPointClick, toggle3d = true, linesOpacity = 1, label, role = "region", onReady, liveVehicles = false, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -391,7 +391,7 @@ export function VectorMap({ className = "h-64", center, zoom, bounds, maxBoundsZ
           onClick={() => set3d(!is3d)}
           className="absolute bottom-2 left-2 z-10 flex h-9 items-center gap-1 rounded-full bg-card/95 px-3 text-xs font-extrabold shadow-card active:scale-95"
           aria-pressed={is3d}
-          aria-label={is3d ? "Přepnout mapu do 2D" : "Přepnout mapu do 3D"}
+          aria-label={is3d ? "3D – přepnout mapu do 2D" : "2D – přepnout mapu do 3D"}
         >
           <Box className={`h-4 w-4 ${is3d ? "text-accent" : "text-muted"}`} /> {is3d ? "3D" : "2D"}
         </button>

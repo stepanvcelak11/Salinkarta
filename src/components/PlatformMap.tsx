@@ -6,6 +6,7 @@ import { MODE_COLOR, NIGHT_COLOR, pillElement } from "@/lib/map/runtime";
 import type { LatLon, Mode, Platform } from "@/lib/types";
 import { useMapPrefs } from "./MapPrefs";
 import { VectorMap } from "./VectorMap";
+import { quietMarker } from "@/lib/map/quietMarker";
 
 interface Props {
   platform: Platform;
@@ -58,7 +59,7 @@ export function PlatformMap({ platform, stopName, line, mode, night, user }: Pro
               if (geo && src) src.setData({ type: "LineString", coordinates: geo.map((p) => [p.lon, p.lat]) });
             });
           }
-          const marker = new lib.Marker({ element: pillElement(`${line}${platform.code ? ` · ${platform.code}` : ""}`, color), anchor: "bottom", offset: [0, -6] })
+          const marker = quietMarker(new lib.Marker({ element: pillElement(`${line}${platform.code ? ` · ${platform.code}` : ""}`, color), anchor: "bottom", offset: [0, -6] }))
             .setLngLat(pl)
             .addTo(map);
           return () => marker.remove();

@@ -11,6 +11,7 @@ import { Navigation, Video, X } from "lucide-react";
 import { VectorMap, type ReadyCtx } from "./VectorMap";
 import { RideViewSwitch } from "./RideViewSwitch";
 import type { RideView } from "@/lib/map/liveLayer";
+import { quietMarker } from "@/lib/map/quietMarker";
 
 const distM = (a: LatLon, b: LatLon) => Math.hypot((a.lon - b.lon) * 111_320 * Math.cos((a.lat * Math.PI) / 180), (a.lat - b.lat) * 111_320);
 /** azimut z a do b ve stupních (0 = sever) */
@@ -88,7 +89,7 @@ export function RouteMap({ connection, user, target, vehicleId, className = "h-6
         const jobs: { list: GeoJSON.Feature[]; i: number; profile: "walk" | "tram" | "road"; pts: LatLon[] }[] = [];
         const stopsOnRoute: GeoJSON.Feature[] = [];
         const markers: InstanceType<typeof lib.Marker>[] = [];
-        const pill = (p: LatLon, text: string, color: string) => markers.push(new lib.Marker({ element: pillElement(text, color), anchor: "bottom" }).setLngLat([p.lon, p.lat]).addTo(map));
+        const pill = (p: LatLon, text: string, color: string) => markers.push(quietMarker(new lib.Marker({ element: pillElement(text, color), anchor: "bottom" })).setLngLat([p.lon, p.lat]).addTo(map));
         const line = (a: LatLon[], props: Record<string, string>): GeoJSON.Feature => ({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: a.map((p) => [p.lon, p.lat]) } });
 
         const walk = (pts: LatLon[]) => {

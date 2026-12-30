@@ -164,7 +164,7 @@ export function HomeMap({ center, user, stops, destinations, stop, onDestination
           }}
           aria-pressed={is3d}
           className="pointer-events-auto flex h-8 shrink-0 items-center gap-0.5 rounded-full bg-card/95 px-2 text-[11px] font-extrabold shadow-card active:scale-95"
-          aria-label={is3d ? "Přepnout mapu do 2D" : "Přepnout mapu do 3D"}
+          aria-label={is3d ? "3D – přepnout mapu do 2D" : "2D – přepnout mapu do 3D"}
         >
           <Box className={`h-3.5 w-3.5 ${is3d ? "text-accent" : "text-muted"}`} /> {is3d ? "3D" : "2D"}
         </button>

@@ -4,6 +4,7 @@
  */
 import type { Map as MlMap, Marker } from "maplibre-gl";
 import { ME_COLORS, ME_DEFAULTS, ME_SIZES, type MeLook } from "../settings";
+import { quietMarker } from "./quietMarker";
 
 export type { MeLook };
 
@@ -215,7 +216,7 @@ export function placeMe(lib: { Marker: typeof Marker }, map: MlMap, p: { lat: nu
   if (!e) {
     const el = document.createElement("div");
     paint(el, look);
-    const marker = new lib.Marker({ element: el, anchor: "center", rotationAlignment: look.style === "arrow" ? "map" : "viewport", pitchAlignment: "viewport" }).setLngLat([p.lon, p.lat]).addTo(map);
+    const marker = quietMarker(new lib.Marker({ element: el, anchor: "center", rotationAlignment: look.style === "arrow" ? "map" : "viewport", pitchAlignment: "viewport" })).setLngLat([p.lon, p.lat]).addTo(map);
     e = { marker, el, hidden: hiddenIn.has(map) };
     if (e.hidden) el.style.display = "none";
     entries.set(map, e);
