@@ -46,18 +46,19 @@ export function PlacePicker({ label, value, stops, position, onPick, stopsOnly =
     const presets = stopsOnly ? [] : PRESET_TARGETS.map((p) => ({ key: p.id, name: p.name, lat: p.lat, lon: p.lon, stop: null as Stop | null }));
     const stopItems = stops.map((s) => ({ key: s.id, name: s.name, lat: s.lat, lon: s.lon, stop: s as Stop | null }));
     if (!nq) return { presets, stops: [] as typeof stopItems };
-    const rank = <T extends { name: string }>(arr: T[]) =>
+    const rank = <T extends { name: string; lat: number; lon: number }>(arr: T[]) =>
       arr
         .map((x) => ({ x, s: score(x.name, nq) }))
         .filter((r) => r.s > 0)
-        .sort((a, b) => b.s - a.s || a.x.name.localeCompare(b.x.name, "cs"))
+        // stejně dobrá shoda (např. 15× „Modřice, …“) → nejdřív ty nejblíž mně, jinak abecedně
+        .sort((a, b) => b.s - a.s || (position ? haversine(position, a.x) - haversine(position, b.x) : 0) || a.x.name.localeCompare(b.x.name, "cs"))
         .map((r) => r.x);
     // známá místa jen při psaní, i podle přezdívky („Špilas“, „Mahenka“)
     const marks = stopsOnly ? [] : LANDMARKS.filter((l) => l.alias && norm(l.alias).startsWith(nq) && nq.length >= 3).map((p) => ({ key: p.id, name: p.name, lat: p.lat, lon: p.lon, stop: null as Stop | null }));
     const named = stopsOnly ? [] : rank(LANDMARKS.map((p) => ({ key: p.id, name: p.name, lat: p.lat, lon: p.lon, stop: null as Stop | null })));
     const places = [...marks, ...named.filter((n) => !marks.some((m) => m.key === n.key)), ...rank(presets)];
     return { presets: places.slice(0, 5), stops: rank(stopItems).slice(0, 12) };
-  }, [q, stops, stopsOnly]);
+  }, [q, stops, stopsOnly, position]);
 
   // bez psaní: 5 nejbližších zastávek podle GPS (nejrychlejší výběr „odkud“)
   const nearby = useMemo(() => {
