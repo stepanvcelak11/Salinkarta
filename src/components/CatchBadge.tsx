@@ -1,4 +1,5 @@
 import { catchVerdict } from "@/lib/catch";
+import { useMoving } from "@/hooks/useMoving";
 
 const STYLE = {
   relaxed: { chip: "bg-ok/15 text-ok", dot: "bg-ok" },
@@ -9,7 +10,8 @@ const STYLE = {
 
 /** Štítek „Stíhám to?“ – zelená / oranžová / červená / šedá. */
 export function CatchBadge({ departure, delayMin, walkMin, now }: { departure: number; delayMin: number | null; walkMin: number; now: number }) {
-  const v = catchVerdict(departure, delayMin, walkMin, now);
+  const moving = useMoving();
+  const v = catchVerdict(departure, delayMin, walkMin, now, moving);
   const s = STYLE[v.status];
   return (
     <span className={`chip ${s.chip}`} role="status">

@@ -5,6 +5,7 @@ import { setMeHeading } from "@/lib/map/userMarker";
 import { isEco, subscribeEco } from "@/lib/power";
 import { GpsAverager, type GpsAverage } from "@/lib/gpsAverage";
 import { SIMULATED_PLACES } from "@/lib/places";
+import { recordFix } from "@/lib/motion";
 import type { LatLon } from "@/lib/types";
 
 export type LocationStatus = "pending" | "ok" | "denied" | "unavailable" | "simulated";
@@ -58,6 +59,7 @@ export function useLocation(mode: "gps" | "simulated", simulatedPlaceId: string,
       if (c.heading !== null && !Number.isNaN(c.heading) && (c.speed ?? 0) > 0.8) setMeHeading(c.heading);
       // stará poloha z mezipaměti do průměru nepatří
       const fresh = Date.now() - pos.timestamp < 30_000;
+      if (fresh) recordFix(c.latitude, c.longitude, pos.timestamp, c.accuracy);
       const avg = fresh ? averager.current.add({ lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, t: pos.timestamp, speed: c.speed }) : null;
       // stejná poloha (do 3 m, stejná přesnost) nebo víc než 1× za s → nepřekreslovat celou aplikaci
       const nl = avg?.averaging ? avg.lat : c.latitude, nn = avg?.averaging ? avg.lon : c.longitude;

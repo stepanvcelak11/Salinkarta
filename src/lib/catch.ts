@@ -32,7 +32,7 @@ export function arrivesLabel(untilMin: number): string {
  * zelená: vyraz do X min (rezerva ≥ 2 min), oranžová: vyraz hned (0–1 min),
  * červená: chybí minuta – jen poklusem, šedá: nestihneš.
  */
-export function catchVerdict(departureMs: number, delayMin: number | null, walkMin: number, nowMs: number): CatchVerdict {
+export function catchVerdict(departureMs: number, delayMin: number | null, walkMin: number, nowMs: number, moving = false): CatchVerdict {
   const effectiveDeparture = departureMs + Math.max(0, delayMin ?? 0) * 60_000;
   const untilRaw = (effectiveDeparture - nowMs) / 60_000;
   const reserveMin = (untilRaw < 0 ? Math.floor(untilRaw) : shownMinutes(untilRaw)) - shownWalkMinutes(walkMin);
@@ -41,8 +41,9 @@ export function catchVerdict(departureMs: number, delayMin: number | null, walkM
   if (walkMin <= 1.5 && untilRaw >= -1.5 && untilRaw < 2) return { status: "run", reserveMin, label: atStopWalk(walkMin) && untilRaw >= 0.5 ? arrivesLabel(untilRaw) : "Odjíždí – naskoč!" };
   // už čekáš na zastávce: žádné „vyraz“, jen kdy to přijede
   if (atStopWalk(walkMin) && untilRaw >= 0) return { status: "relaxed", reserveMin: shownMinutes(untilRaw), label: arrivesLabel(untilRaw) };
-  if (reserveMin >= 2) return { status: "relaxed", reserveMin, label: `Vyraz do ${reserveMin} min` };
-  if (reserveMin >= 0) return { status: "hurry", reserveMin, label: "Vyraz hned!" };
+  // už jdeš (GPS ukazuje pohyb): „vyraz“ by mátlo – stačí, jestli to stíháš
+  if (reserveMin >= 2) return { status: "relaxed", reserveMin, label: moving ? `Stíháš · rezerva ${reserveMin} min` : `Vyraz do ${reserveMin} min` };
+  if (reserveMin >= 0) return { status: "hurry", reserveMin, label: moving ? "Přidej do kroku" : "Vyraz hned!" };
   if (reserveMin === -1) return { status: "run", reserveMin, label: "Jen poklusem" };
   return { status: "missed", reserveMin, label: "Nestihneš" };
 }

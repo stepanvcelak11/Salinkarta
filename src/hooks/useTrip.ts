@@ -12,6 +12,7 @@ import { tripState, type TripState } from "@/lib/tripLive";
 import type { Connection, LatLon, Stop } from "@/lib/types";
 import { haversine, walkMinutes } from "@/lib/geo";
 import { rememberWalk } from "@/lib/walkMemory";
+import { isMoving } from "@/lib/motion";
 
 const VEH: Record<string, string> = { tram: "Šalina", trolleybus: "Trolejbus", bus: "Autobus" };
 const plural = (n: number, a: string, b: string, c: string) => (n === 1 ? a : n >= 2 && n <= 4 ? b : c);
@@ -28,12 +29,23 @@ export interface WalkPrefs {
   indoors?: boolean | null;
   /** uvnitř u svého místa (domov, práce) – zastávka pod okny ještě není „jsem na zastávce“ */
   atOwnPlace?: boolean;
+  /** zastávka, u které podle hlavní obrazovky stojíš („Stojíš tady · jistota 90 %“) */
+  atStopId?: string | null;
+  atStopName?: string | null;
 }
 
 /** Chůze na nástupní zastávku teď: z GPS polohy (+ rezerva z budovy), jinak co bylo při spuštění. */
 function liveWalk(t: ActiveTrip, user: LatLon | null, w: WalkPrefs): { min: number; fromGps: boolean } {
-  if (t.walkManual || !user) return { min: t.walkMin, fromGps: false };
   const l = t.connection.legs[0];
+  // hlavní obrazovka ví, že stojíš na nástupní zastávce → „Vyraz“ nedává smysl (ani s ručně
+  // nastavenou chůzí – ta platí, když jdeš odjinud)
+  if (w.atStopId && (w.atStopId === l.fromStopId || (w.atStopName && w.atStopName === l.fromStopName))) return { min: 0, fromGps: true };
+  if (!user) return { min: t.walkMin, fromGps: false };
+  if (t.walkManual) {
+    const st = l.path?.[0] ?? l.fromPlatform;
+    if (st && haversine(user, st) < AT_STOP_M) return { min: 0, fromGps: true };
+    return { min: t.walkMin, fromGps: false };
+  }
   const board = l.fromPlatform ?? l.path?.[0];
   if (!board) return { min: t.walkMin, fromGps: false };
   const d = haversine(user, board);
@@ -44,7 +56,8 @@ function liveWalk(t: ActiveTrip, user: LatLon | null, w: WalkPrefs): { min: numb
   const indoorsSnap = w.indoors === true && !w.atOwnPlace && d < 80;
   if ((near && !w.atOwnPlace) || indoorsSnap) return { min: 0, fromGps: true };
   // venku na chodníku rezerva na cestu z budovy neplatí
-  return { min: walkMinutes(d, w.walkSpeedKmh, w.detour) + (w.indoors === false ? 0 : w.exitBufferMin), fromGps: true };
+  // venku na chodníku nebo už jdeš (GPS se hýbe) rezerva na cestu z budovy neplatí
+  return { min: walkMinutes(d, w.walkSpeedKmh, w.detour) + (w.indoors === false || isMoving() ? 0 : w.exitBufferMin), fromGps: true };
 }
 
 export function useTrip(stops: Stop[], user: LatLon | null, alerts: Settings["alerts"], walk: WalkPrefs) {
@@ -117,7 +130,10 @@ export function useTrip(stops: Stop[], user: LatLon | null, alerts: Settings["al
     if (ph.kind === "go") {
       const l = legs[0];
       // na zastávce už jsi – „Vyraz teď“ by jen mátlo
-      if (!ph.here && ph.leaveInMin <= a.leaveLeadMin && ph.depInMin > 0.3)
+      // už jdeš (GPS se hýbe) – „Vyraz teď“ by mátlo; ozve se jen, když to začne být těsné
+      if (!ph.here && isMoving() && ph.leaveInMin < 0 && ph.depInMin > 0.3)
+        tell("leave", `Přidej do kroku – ${VEH[l.mode]} ${l.line}`, `Odjíždí v ${formatClock(now + ph.depInMin * 60_000)} z ${l.fromStopName}. Na zastávku ještě ~${Math.max(1, Math.round(w.min))} min.`, true);
+      else if (!ph.here && !isMoving() && ph.leaveInMin <= a.leaveLeadMin && ph.depInMin > 0.3)
         tell("leave", `Vyraz teď! ${VEH[l.mode]} ${l.line}`, `Odjíždí v ${formatClock(now + ph.depInMin * 60_000)} z ${l.fromStopName}${l.fromPlatform?.code ? ` (nást. ${l.fromPlatform.code})` : ""}. Na zastávku ~${Math.max(1, Math.round(w.min))} min.`, true);
     }
     if (ph.kind === "wait" && a.transfer && ph.depInMin <= 2 && ph.depInMin > 0) {

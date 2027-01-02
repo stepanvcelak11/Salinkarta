@@ -70,7 +70,7 @@ export function StopHeader({ selected, alternatives, isManual, atStopP = null, h
               </span>
               <div className="min-w-0 flex-1" style={{ containerType: "inline-size" }}>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                  {isManual ? "Vybraná zastávka" : atStopP !== null ? `Stojíš tady · jistota ${Math.round(atStopP * 100)} %` : `Tvoje zastávka · ${modeLabel(selected.primaryMode).toLowerCase()}`}
+                  {isManual ? "Vybraná zastávka" : atStopP !== null ? (atStopP >= 0.5 ? `Stojíš tady · jistota ${Math.round(atStopP * 100)} %` : "Nejspíš stojíš tady") : `Tvoje zastávka · ${modeLabel(selected.primaryMode).toLowerCase()}`}
                 </p>
                 {/* v úzkém sloupci (na šířku) se písmo zmenší, aby se název vešel celý */}
                 <h1 lang="cs" className="line-clamp-2 hyphens-auto break-words font-extrabold leading-tight tracking-tight" style={{ fontSize: "clamp(1.05rem, 15cqi, 1.5rem)" }}>{selected.stop.name}</h1>

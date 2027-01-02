@@ -17,6 +17,7 @@ import type { Connection, ConnectionsResponse, LatLon } from "@/lib/types";
 import { BottomSheet } from "../BottomSheet";
 import { ConnectionCard } from "../ConnectionCard";
 import { LineBadge } from "../LineBadge";
+import { getHereStop, isMoving } from "@/lib/motion";
 
 const RouteMap = dynamic(() => import("../RouteMap").then((m) => m.RouteMap), { ssr: false, loading: () => <div className="h-72 animate-pulse rounded-xl bg-card-2" /> });
 
@@ -40,6 +41,18 @@ export function phaseText(trip: ActiveTrip, st: TripState | null): { title: stri
     if (ph.depInMin < -0.5) return { title: "Vůz už odjel?", sub: `${l.line} měl odjet v ${formatClock(l.departure)}${late}. Jestli sedíš ve voze, klepni na „Už jedu“.`, tone: "warn" };
     // už stojíš na zastávce: kdy to přijede, ne „vyraz“
     if (ph.here) return { title: ph.depInMin < 0.5 ? `${VEH[l.mode]} ${l.line} je tu – nastup!` : `${l.line} je tu ${ph.depInMin < 1.5 ? "za minutu" : `za ${formatIn(ph.depInMin)}`}`, sub: `Jsi na zastávce ${l.fromStopName}${plat(0)} · směr ${l.headsign}${late}`, tone: ph.depInMin < 1.5 ? "warn" : "ok" };
+    // stojíš na jiné zastávce, než odkud spoj jede: „vyraz“ mate – řekni, kam přejít
+    const here = getHereStop();
+    if (here && here.name !== l.fromStopName) {
+      const t = ph.leaveInMin >= 2 ? `Přejdi na ${l.fromStopName} – stíháš` : ph.leaveInMin >= 0 ? `Přejdi hned na ${l.fromStopName}` : `Poklusem na ${l.fromStopName}`;
+      return { title: t, sub: `${VEH[l.mode]} ${l.line} v ${when}${plat(0)} · ${ph.leaveInMin >= 0 ? `rezerva ${ph.leaveInMin} min` : "bude to těsné"}`, tone: ph.leaveInMin >= 2 ? "ok" : ph.leaveInMin >= 0 ? "warn" : "alert" };
+    }
+    // už jdeš (GPS se hýbe): „vyraz“ by mátlo – jen jestli to stíháš
+    if (isMoving()) {
+      if (ph.leaveInMin >= 2) return { title: `Jdeš na zastávku – stíháš`, sub: `Rezerva ${ph.leaveInMin} min · ${l.line} v ${when} z ${l.fromStopName}${plat(0)}`, tone: "ok" };
+      if (ph.leaveInMin >= 0) return { title: "Přidej do kroku", sub: `${VEH[l.mode]} ${l.line} odjíždí ${inMin(ph.depInMin)} z ${l.fromStopName}${plat(0)}${late}`, tone: "warn" };
+      return { title: "Poklusem – jinak ti to ujede", sub: `${VEH[l.mode]} ${l.line} odjíždí ${inMin(ph.depInMin)} z ${l.fromStopName}${plat(0)}${late}`, tone: "alert" };
+    }
     if (ph.leaveInMin <= 0) return { title: "Vyraz teď!", sub: `${VEH[l.mode]} ${l.line} odjíždí ${inMin(ph.depInMin)} z ${l.fromStopName}${plat(0)}${late}`, tone: ph.leaveInMin < -1 ? "alert" : "warn" };
     return { title: `Vyraz ${inMin(ph.leaveInMin)}`, sub: `${VEH[l.mode]} ${l.line} v ${when} z ${l.fromStopName}${plat(0)}`, tone: "ok" };
   }
